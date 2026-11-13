@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -272,8 +273,7 @@ data class CustomThemeEditorScreen(
                 contentPadding = PaddingValues(vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
               ) {
-                items(CustomThemeEditorMode.entries.size) { index ->
-                  val mode = CustomThemeEditorMode.entries[index]
+                items(CustomThemeEditorMode.entries, key = { it.name }) { mode ->
                   ThemePreviewCard(
                     label = stringResource(mode.titleRes),
                     colorScheme =

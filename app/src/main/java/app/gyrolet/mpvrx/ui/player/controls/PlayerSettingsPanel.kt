@@ -395,7 +395,7 @@ private fun SettingsPanelHome(
           Text(stringResource(R.string.player_settings_categories), Modifier.padding(8.dp),
             style = MaterialTheme.typography.labelLarge)
         }
-        itemsIndexed(categories) { index, category ->
+        itemsIndexed(categories, key = { _, category -> category.title }) { index, category ->
           Surface(
             onClick = {
               showScreen(category.screen)

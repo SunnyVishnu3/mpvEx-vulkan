@@ -67,6 +67,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.preferences.AppearancePreferences
@@ -777,13 +778,11 @@ open class MainActivity : AppCompatActivity() {
           SideEffect {
             if (targetLift > 0.dp) lastLift = targetLift
           }
-          val liftFraction by animateFloatAsState(
+          val liftFraction = animateFloatAsState(
             targetValue = if (targetLift > 0.dp) 1f else 0f,
             animationSpec = placementAnimation,
             label = "mini_player_bottom_clearance",
           )
-          // Animate visibility changes, not heights that the navigation is already animating.
-          val miniPlayerLift = (if (targetLift > 0.dp) targetLift else lastLift) * liftFraction
           // Follow the measured navigation edge directly, including its alignment animation.
           val startInset = if (isDualPane) 0.dp else if (layoutDirection == LayoutDirection.Ltr) leftInset else rightInset
           val endInset = if (isDualPane) 0.dp else if (layoutDirection == LayoutDirection.Ltr) rightInset else leftInset
@@ -805,7 +804,10 @@ open class MainActivity : AppCompatActivity() {
                   bottom = TvSafeArea.Vertical,
                 ).widthIn(max = 480.dp)
                 .fillMaxWidth()
-                .offset(y = -miniPlayerLift)
+                .offset {
+                  val lift = (if (targetLift > 0.dp) targetLift else lastLift) * liftFraction.value
+                  IntOffset(x = 0, y = -lift.roundToPx())
+                }
             } else {
               Modifier
                 .align(if (isDualPane) Alignment.BottomEnd else Alignment.BottomStart)
@@ -815,7 +817,10 @@ open class MainActivity : AppCompatActivity() {
                   else safeInsets.only(WindowInsetsSides.Bottom),
                 )
                 .padding(start = startSpacing, end = endSpacing, bottom = spacing)
-                .offset(y = -miniPlayerLift)
+                .offset {
+                  val lift = (if (targetLift > 0.dp) targetLift else lastLift) * liftFraction.value
+                  IntOffset(x = 0, y = -lift.roundToPx())
+                }
             }
 
           Box(
