@@ -122,6 +122,7 @@ import app.gyrolet.mpvrx.ui.browser.components.fastScrollGlyph
 import app.gyrolet.mpvrx.ui.browser.dialogs.DeleteConfirmationDialog
 import app.gyrolet.mpvrx.ui.browser.dialogs.FileOperationProgressDialog
 import app.gyrolet.mpvrx.ui.browser.dialogs.FolderPickerDialog
+import app.gyrolet.mpvrx.ui.browser.dialogs.FolderTransfer
 import app.gyrolet.mpvrx.ui.browser.dialogs.FolderSortDialog
 import app.gyrolet.mpvrx.ui.browser.dialogs.BrowserSortDialogScope
 import app.gyrolet.mpvrx.ui.browser.dialogs.rememberBrowserSortDialogOpen
@@ -736,7 +737,12 @@ object FolderListScreen : Screen {
               },
               onTitleDoubleTap = { backstack.navigateTo(SecureFolderGateScreen) },
               onTitleLongPress = { backstack.navigateTo(SecureFolderGateScreen) },
-              showBetaBadge = BuildConfig.IS_PREVIEW_BUILD,
+              titleBadge =
+                when {
+                  BuildConfig.IS_PREVIEW_BUILD -> stringResource(R.string.ui_beta_badge_suffix)
+                  BuildConfig.IS_PLAY_STORE_BUILD -> stringResource(R.string.ui_tester_badge_suffix)
+                  else -> null
+                },
               onRenameClick = null,
               isSingleSelection = selectionManager.isSingleSelection,
               onInfoClick = showSelectionInfo,
@@ -1198,6 +1204,16 @@ object FolderListScreen : Screen {
       isOpen = folderPickerOpen.value,
       currentPath = "",
       onDismiss = { folderPickerOpen.value = false },
+      transfer =
+        operationType.value?.let { type ->
+          FolderTransfer(type) {
+            app.gyrolet.mpvrx.repository.MediaFileRepository.getVideosForBuckets(
+              context,
+              selectionManager.getSelectedItems().map { it.bucketId }.toSet(),
+              includeAudioOverride = if (audioOnly) true else null,
+            )
+          }
+        },
       onFolderSelected = { destinationPath ->
         folderPickerOpen.value = false
         val op = operationType.value
