@@ -51,6 +51,7 @@ import app.gyrolet.mpvrx.domain.syncplay.SyncplayFile
 import app.gyrolet.mpvrx.domain.syncplay.SyncplayPlaybackState
 import app.gyrolet.mpvrx.preferences.AdvancedPreferences
 import app.gyrolet.mpvrx.preferences.AudioChannels
+import app.gyrolet.mpvrx.preferences.AudioPassthrough
 import app.gyrolet.mpvrx.preferences.AudioPreferences
 import app.gyrolet.mpvrx.preferences.DecoderPreferences
 import app.gyrolet.mpvrx.preferences.GesturePreferences
@@ -1067,6 +1068,16 @@ class PlayerViewModel(
       }
     }.distinctUntilChanged()
       .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+  /** FongMi build: mpv reports a live broadcast (HLS/DASH live, RTSP, endless streams). */
+  val isLiveMedia: StateFlow<Boolean> =
+    if (FongMiMpv.isBuildSupported) {
+      PlaybackSession.propBoolean[FongMiMpv.MEDIA_LIVE]
+        .map { it == true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    } else {
+      MutableStateFlow(false)
+    }
 
   val hasAlbumArt: StateFlow<Boolean> =
     allTracks
@@ -2870,6 +2881,20 @@ fun restartFromBeginning() {
         // mpv reopens the audio decoder and falls back to PCM if the output rejects the format.
         if (_isMpvCoreReady.value) PlaybackSession.setPropertyString("audio-spdif", passthrough.codecs)
       }
+    }
+    // FongMi's mpv reports that fallback. Say so once per setting, not on every file of a playlist.
+    if (FongMiMpv.isBuildSupported && !hostedInBrowser) viewModelScope.launch {
+      var notified = false
+      launch { audioPreferences.audioPassthrough.changes().drop(1).collect { notified = false } }
+      PlaybackSession.propBoolean[FongMiMpv.AUDIO_PASSTHROUGH_FAILED]
+        .map { it == true }
+        .distinctUntilChanged()
+        .collect { failed ->
+          if (failed && !notified && audioPreferences.audioPassthrough.get() != AudioPassthrough.Off) {
+            notified = true
+            showToast(appContext.getString(R.string.player_passthrough_failed))
+          }
+        }
     }
     viewModelScope.launch(playbackStateDispatcher) {
       audioPreferences.audioOutput.changes().distinctUntilChanged().drop(1).collect { output ->
@@ -5654,19 +5679,49 @@ fun restartFromBeginning() {
   }
 
   // mpv property writes block until the core handles them; gestures must never wait on that.
-  private val subtitleGestureDispatcher = Dispatchers.IO.limitedParallelism(1)
+  private val gesturePropertyDispatcher = Dispatchers.IO.limitedParallelism(1)
+  private var speedGestureJob: Job? = null
   private val pendingSubtitleProperties = ConcurrentHashMap<String, Float>()
   private val subtitleFlushQueued = AtomicBoolean(false)
   @Volatile private var savedSubtitleBoxStyle: SubtitleGestureBoxStyle? = null
   @Volatile private var hiddenSubtitleVisibility: String? = null
   private var lastSubtitleGestureText: String? = null
 
+  internal fun setGesturePlaybackSpeed(
+    speed: Float,
+    expectedGeneration: Long,
+    ramp: Boolean = false,
+  ) {
+    require(speed.isFinite() && speed > 0f)
+    if (!PlaybackSession.isCurrentGeneration(expectedGeneration) ||
+      MpvConfigOverridePolicy.isOwnedByMpvConf("speed")
+    ) return
+
+    speedGestureJob?.cancel()
+    speedGestureJob = viewModelScope.launch(gesturePropertyDispatcher) {
+      val startSpeed = if (ramp) {
+        PlaybackSession.readLoadedMedia(expectedGeneration) { reader -> reader.double("speed")?.toFloat() }
+          ?: return@launch
+      } else {
+        speed
+      }
+      if (ramp && startSpeed == speed) return@launch
+      val steps = if (ramp) 5 else 1
+      for (step in 1..steps) {
+        ensureActive()
+        val value = if (step == steps) speed else startSpeed + (speed - startSpeed) * step / steps
+        if (!PlaybackSession.setPlaybackSpeedForGeneration(expectedGeneration, value) { isActive }) return@launch
+        if (step < steps) delay(16)
+      }
+    }
+  }
+
   /** Only the newest value per property reaches mpv, so fast drags never queue up stale frames. */
   private fun queueSubtitleProperty(property: String, value: Float) {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
     pendingSubtitleProperties[property] = value
     if (!subtitleFlushQueued.compareAndSet(false, true)) return
-    viewModelScope.launch(subtitleGestureDispatcher) {
+    viewModelScope.launch(gesturePropertyDispatcher) {
       subtitleFlushQueued.set(false)
       pendingSubtitleProperties.keys.toList().forEach { key ->
         pendingSubtitleProperties.remove(key)?.let { PlaybackSession.setPropertyFloat(key, it) }
@@ -5705,7 +5760,7 @@ fun restartFromBeginning() {
    * The style is shared by both tracks, so the other track is hidden until release when [target] is set.
    */
   fun setSubtitleGestureHighlight(active: Boolean, target: SubtitleGestureTarget? = null) {
-    viewModelScope.launch(subtitleGestureDispatcher) {
+    viewModelScope.launch(gesturePropertyDispatcher) {
       if (active) {
         if (savedSubtitleBoxStyle != null) return@launch
         val style = SubtitleGestureBoxStyle(
@@ -6057,6 +6112,8 @@ fun restartFromBeginning() {
     sourceHeight: Int,
   ): AutoCropAnalysisResult {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf("vf")) return detectAutoCropFromCurrentFrames(generation)
+    // Software decoding for cropdetect would leave MediaCodec embed without any frames to show.
+    if (MediaCodecEmbed.isActive()) return detectAutoCropFromCurrentFrames(generation)
     if (PlaybackSession.getPropertyBoolean("current-tracks/video/image") == true) {
       return AutoCropAnalysisResult.Unavailable
     }
@@ -7429,6 +7486,7 @@ fun restartFromBeginning() {
 
   fun setHdrScreenMode(mode: HdrScreenMode) {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) return
+    if (mode != HdrScreenMode.OFF && MediaCodecEmbed.blocks(appContext, R.string.btn_label_hdr)) return
     val resolvedMode =
       if (mode == HdrScreenMode.LINEAR && !isLinearHdrAvailable.value) {
         HdrScreenMode.defaultEnabledMode
@@ -7456,7 +7514,8 @@ fun restartFromBeginning() {
     mode != HdrScreenMode.LINEAR || isLinearHdrAvailable.value
 
   private fun initialHdrScreenMode(): HdrScreenMode {
-    if (!decoderPreferences.hdrScreenOutput.get()) {
+    // MediaCodec embed bypasses the renderer that HDR modes configure.
+    if (!decoderPreferences.hdrScreenOutput.get() || decoderPreferences.mediaCodecEmbed.get()) {
       return HdrScreenMode.OFF
     }
     val savedMode = decoderPreferences.hdrScreenMode.get()
@@ -7507,6 +7566,7 @@ fun restartFromBeginning() {
 
   fun selectAnime4KMode(mode: Anime4KManager.Mode) {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) return
+    if (mode != Anime4KManager.Mode.OFF && MediaCodecEmbed.blocks(appContext, R.string.pref_anime4k_title)) return
     // ArtCNN only hooks the LUMA plane, which HW+ frames don't have.
     if (mode == Anime4KManager.Mode.ARTCNN &&
       HwPlusGuard.blocks(appContext, R.string.anime4k_mode_artcnn) { selectAnime4KMode(mode) }
@@ -7617,6 +7677,10 @@ fun restartFromBeginning() {
 
   fun toggleAmbientMode() {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AMBIENT)) return
+    // Every style but YouTube is a shader, which MediaCodec embed never draws.
+    if (!_isAmbientEnabled.value && _ambientStyle.value != AmbientStyle.YouTube &&
+      MediaCodecEmbed.blocks(appContext, R.string.btn_label_ambient)
+    ) return
     _isAmbientEnabled.value = !_isAmbientEnabled.value
     playerPreferences.isAmbientEnabled.set(_isAmbientEnabled.value)
     if (_isAmbientEnabled.value) {
@@ -7691,6 +7755,9 @@ fun restartFromBeginning() {
   fun setAmbientStyle(style: AmbientStyle) {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AMBIENT)) return
     if (_ambientStyle.value == style) return
+    if (_isAmbientEnabled.value && style != AmbientStyle.YouTube &&
+      MediaCodecEmbed.blocks(appContext, R.string.btn_label_ambient)
+    ) return
     _ambientStyle.value = style
     playerPreferences.ambientStyle.set(style)
     syncAmbientParamsForStyle(style)
@@ -8315,6 +8382,9 @@ fun restartFromBeginning() {
   // ==================== Post-Processing Implementation ====================
 
   fun togglePostProcessing() {
+    if (!_isPostProcessingEnabled.value &&
+      MediaCodecEmbed.blocks(appContext, R.string.btn_label_post_processing)
+    ) return
     _isPostProcessingEnabled.value = !_isPostProcessingEnabled.value
     playerPreferences.isPostProcessingEnabled.set(_isPostProcessingEnabled.value)
     if (_isPostProcessingEnabled.value) {

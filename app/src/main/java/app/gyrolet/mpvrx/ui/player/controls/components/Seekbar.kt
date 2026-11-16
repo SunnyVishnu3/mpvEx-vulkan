@@ -99,7 +99,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.preferences.SeekbarStyle
@@ -345,6 +344,8 @@ internal fun SeekbarWithTimers(
   isPortrait: Boolean = false,
   applyHorizontalPadding: Boolean = true,
   timerTextColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+  // A live broadcast has no meaningful end, so the duration timer becomes a LIVE badge.
+  isLive: Boolean = false,
   centerContent: @Composable () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
@@ -432,15 +433,19 @@ internal fun SeekbarWithTimers(
 
         centerContent()
 
-        VideoTimer(
-          value = if (timersInverted.second) -remaining else duration,
-          isInverted = timersInverted.second,
-          textColor = timerTextColor,
-          onClick = {
-            clickEvent()
-            durationTimerOnCLick()
-          },
-        )
+        if (isLive) {
+          LiveBadge()
+        } else {
+          VideoTimer(
+            value = if (timersInverted.second) -remaining else duration,
+            isInverted = timersInverted.second,
+            textColor = timerTextColor,
+            onClick = {
+              clickEvent()
+              durationTimerOnCLick()
+            },
+          )
+        }
       }
     }
   } else {
@@ -489,16 +494,20 @@ internal fun SeekbarWithTimers(
         modifier = Modifier.weight(1f).height(if (showWavyVisualizer) 64.dp else 48.dp),
       )
 
-      VideoTimer(
-        value = if (timersInverted.second) -remaining else duration,
-        isInverted = timersInverted.second,
-        textColor = timerTextColor,
-        onClick = {
-          clickEvent()
-          durationTimerOnCLick()
-        },
-        modifier = Modifier.width(60.dp),
-      )
+      if (isLive) {
+        LiveBadge(Modifier.width(60.dp))
+      } else {
+        VideoTimer(
+          value = if (timersInverted.second) -remaining else duration,
+          isInverted = timersInverted.second,
+          textColor = timerTextColor,
+          onClick = {
+            clickEvent()
+            durationTimerOnCLick()
+          },
+          modifier = Modifier.width(60.dp),
+        )
+      }
     }
   }
 }
@@ -2251,6 +2260,21 @@ private fun SeekbarPreviewFeatureToggle(
 }
 
 @Composable
+private fun LiveBadge(modifier: Modifier = Modifier) {
+  Box(modifier.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+    Surface(color = MaterialTheme.colorScheme.error, shape = MaterialTheme.shapes.extraSmall) {
+      Text(
+        text = stringResource(R.string.player_live_badge),
+        color = MaterialTheme.colorScheme.onError,
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+      )
+    }
+  }
+}
+
+@Composable
 fun VideoTimer(
   value: Float,
   isInverted: Boolean,
@@ -2448,76 +2472,5 @@ fun StandardSeekbar(
       size = Size(thumbWidthPx, thumbHeightPx),
       cornerRadius = CornerRadius(thumbWidthPx / 2f),
     )
-  }
-}
-
-@Preview(name = "Seekbar - Wavy (default)")
-@Composable
-private fun PreviewSeekBarWavy() {
-  SeekbarWithTimers(
-    position = 30f,
-    duration = 180f,
-    remaining= 150f,
-    onValueChange = {},
-    onValueChangeFinished = {},
-    timersInverted = Pair(false, true),
-    positionTimerOnClick = {},
-    durationTimerOnCLick = {},
-    chapters = persistentListOf(),
-    skipSegments = persistentListOf(),
-    paused = false,
-    seekbarStyle = SeekbarStyle.Wavy,
-  )
-}
-
-@Preview(name = "Seekbar - Slim (normal)")
-@Composable
-private fun PreviewSeekBarSlim() {
-  SeekbarWithTimers(
-    position = 30f,
-    duration = 180f,
-    remaining= 150f,
-    onValueChange = {},
-    onValueChangeFinished = {},
-    timersInverted = Pair(false, true),
-    positionTimerOnClick = {},
-    durationTimerOnCLick = {},
-    chapters = persistentListOf(),
-    skipSegments = persistentListOf(),
-    paused = false,
-    seekbarStyle = SeekbarStyle.Slim,
-  )
-}
-
-@Preview(name = "Seekbar - Slim (scrubbing)")
-@Composable
-private fun PreviewSeekBarSlimScrubbing() {
-  SeekbarWithTimers(
-    position = 30f,
-    duration = 180f,
-    remaining= 150f,
-    onValueChange = {},
-    onValueChangeFinished = {},
-    timersInverted = Pair(false, true),
-    positionTimerOnClick = {},
-    durationTimerOnCLick = {},
-    chapters = persistentListOf(),
-    skipSegments = persistentListOf(),
-    paused = false,
-    seekbarStyle = SeekbarStyle.Slim,
-  )
-}
-
-@Preview(name = "Seekbar Style Previews")
-@Composable
-private fun PreviewSeekbarStyles() {
-  androidx.compose.foundation.layout.Column(
-    modifier = Modifier.padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    SeekbarStyle.entries.forEach { style ->
-      androidx.compose.material3.Text(style.name)
-      SeekbarStylePreview(style = style)
-    }
   }
 }

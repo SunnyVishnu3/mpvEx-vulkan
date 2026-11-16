@@ -192,6 +192,8 @@
   <string name="pref_autoplay_next_video_title">Autoplay next video</string>
   <string name="pref_autoplay_next_video_summary">Automatically play next video when current ends</string>
   <string name="pref_autoplay_next_video_summary_disabled">Stay on current video when it ends</string>
+  <string name="pref_keep_video_frame_title">Hold last frame between videos</string>
+  <string name="pref_keep_video_frame_summary">No black flash when the next video starts</string>
   <string name="pref_autoplay_next_audio_title">Autoplay next audio</string>
   <string name="pref_autoplay_next_audio_summary">Automatically play next audio track when current ends</string>
   <string name="pref_autoplay_next_audio_summary_disabled">Stay on current audio track when it ends</string>
@@ -270,6 +272,9 @@
   <string name="player_resume_action">Resume</string>
   <string name="player_started_afresh_pill">Started from beginning</string>
   <string name="player_restart_action">Restart</string>
+  <string name="player_live_badge">LIVE</string>
+  <string name="player_passthrough_failed">Passthrough not supported here, decoding instead</string>
+  <string name="player_renderer_switch_failed">Renderer change applies when the player reopens</string>
   <string name="pref_resume_indicator_overlay_title">Resume playback indicator</string>
   <string name="pref_resume_indicator_overlay_summary">Show resume/start-position feedback pills. Ask mode always shows its actionable resume pill</string>
   <string name="pref_player_double_tap_seek_duration">Tap seek duration</string>
@@ -330,6 +335,11 @@
   <string name="pref_decoder_summary">Hardware decoding, pixel format, debanding</string>
   <string name="pref_decoder_profile_title">MPV Profile</string>
   <string name="pref_decoder_try_hw_dec_title">Try hardware decoding</string>
+  <string name="pref_decoder_mediacodec_embed_title">Use MediaCodec embed</string>
+  <string name="pref_decoder_mediacodec_embed_summary">The decoder draws straight to the screen.</string>
+  <string name="pref_decoder_mediacodec_embed_no_subtitles">No subtitles or OSD on this build</string>
+  <string name="pref_decoder_mediacodec_embed_forced_on">Always on with MediaCodec embed</string>
+  <string name="pref_decoder_mediacodec_embed_blocks">Off while MediaCodec embed is on</string>
   <string name="pref_decoder_gpu_next_title">Use gpu-next</string>
   <string name="pref_decoder_gpu_next_summary">A new rendering backend</string>
   <string name="pref_decoder_gpu_next_enable_title">Enable gpu-next?</string>
@@ -338,7 +348,7 @@
   <string name="pref_decoder_gpu_next_enable_anyway">Enable Anyway</string>
   <string name="pref_decoder_debanding_title">Debanding</string>
   <string name="pref_decoder_vulkan_summary">Enable Vulkan rendering on supported devices (may improve performance)</string>
-  <string name="pref_decoder_vulkan_not_supported">Not supported (requires Android 13+ with Vulkan 1.3)</string>
+  <string name="pref_decoder_vulkan_not_supported">Not supported (requires Android %1$d+ with Vulkan %2$s)</string>
   <string name="pref_decoder_vulkan_excluded_supported_device">OpenGL only; install the standard build for Vulkan.</string>
   <string name="pref_decoder_vulkan_excluded_unsupported_device">OpenGL only; this device lacks Vulkan 1.3.</string>
   <string name="renderer_build_notice_title">Non-Vulkan build</string>
@@ -349,6 +359,17 @@
   <string name="pref_decoder_dolby_vision_direct_title">Dolby Vision passthrough</string>
   <string name="pref_decoder_dolby_vision_direct_summary">The phone decodes Dolby Vision itself</string>
   <string name="pref_decoder_dolby_vision_direct_needs_surface">Unavailable while Liquid Glass draws the video</string>
+  <string name="pref_decoder_dovi_p7_title">Dolby Vision Profile 7</string>
+  <string name="pref_decoder_dovi_p7_auto">Automatic</string>
+  <string name="pref_decoder_dovi_p7_preserve">Keep enhancement layer</string>
+  <string name="pref_decoder_dovi_p7_hdr10">HDR10 base layer only</string>
+  <string name="pref_decoder_dovi_p7_p81">Convert to Profile 8.1</string>
+  <string name="pref_decoder_vulkan_import_title">Vulkan frame import</string>
+  <string name="pref_decoder_vulkan_import_auto">Automatic</string>
+  <string name="pref_decoder_vulkan_import_direct">Direct sampling</string>
+  <string name="pref_decoder_vulkan_import_compute">Compute shader</string>
+  <string name="pref_decoder_vulkan_import_fragment">Fragment shader</string>
+  <string name="video_track_from_dolby_vision">%1$s (from DV %2$d)</string>
   <string name="pref_subtitles">Subtitles</string>
   <string name="pref_subtitles_summary">Preferred languages, fonts and search</string>
   <string name="pref_subtitle_search_title">Online Subtitle Search</string>
@@ -534,6 +555,9 @@
   <string name="player_sheets_subtitles_color_text">Text</string>
   <string name="player_sheets_subtitles_color_border">Border</string>
   <string name="player_sheets_subtitles_color_shadow">Shadow</string>
+  <string name="player_sheets_subtitles_color_image">Image</string>
+  <string name="player_sheets_sub_image_recolor">Recolor image subtitles</string>
+  <string name="player_sheets_sub_image_brightness">Image brightness</string>
   <string name="player_sheets_sub_ass_override_warning">Overrides are inactive for ASS/SSA format. Toggle ASS Override to customize.</string>
   <string name="player_sheets_subtitles_border_style">Border style</string>
   <string name="player_sheets_subtitles_border_style_outline_and_shadow">Outline and shadow</string>
@@ -559,6 +583,9 @@
   <string name="player_sheets_sub_primary_position">Primary subtitle position</string>
   <string name="player_sheets_secondary_sub_scale">Secondary subtitle scale</string>
   <string name="player_sheets_secondary_sub_position">Secondary subtitle position</string>
+  <string name="player_sheets_sub_shift">Vertical shift</string>
+  <string name="player_sheets_sub_primary_shift">Primary vertical shift</string>
+  <string name="player_sheets_secondary_sub_shift">Secondary vertical shift</string>
   <string name="player_sheets_sub_typography_card_title">Typography</string>
   <string name="player_sheets_sub_typography_font">Font</string>
   <string name="player_sheets_sub_typography_font_size">Font size</string>
@@ -1103,7 +1130,7 @@
   <string name="motion_rate_unknown">–</string>
   <string name="motion_rates">%1$s → %2$s fps · %3$s Hz</string>
   <string name="motion_status_unsupported_build">FongMi build only</string>
-  <string name="motion_status_unsupported_device">Needs Vulkan 1.3 (Android 13+)</string>
+  <string name="motion_status_unsupported_device">Needs Vulkan 1.2 (Android 10+)</string>
   <string name="motion_status_needs_renderer">Needs GPU Next + Vulkan</string>
   <string name="motion_status_unsupported_libmpv">Not in this mpv build. Update mpvRx.</string>
   <string name="motion_status_config_owned">Set by your mpv.conf</string>
@@ -1358,6 +1385,7 @@
   <string name="player_hwplus_unsupported">%1$s isn\'t supported in HW+ mode. Switch to HW or SW decoding to use it.</string>
   <string name="player_hwplus_use_hw">Use HW</string>
   <string name="player_hwplus_cpu_deband">CPU Debanding</string>
+  <string name="player_mediacodec_embed_unsupported">%1$s isn\'t available with MediaCodec embed</string>
   <string name="btn_label_back">Back Arrow</string>
   <string name="btn_label_title">Video Title</string>
   <string name="btn_label_bookmarks">Chapters / Bookmarks</string>
@@ -2681,6 +2709,11 @@
   <string name="pref_nav_profile_title">Show Profile tab</string>
   <string name="pref_nav_profile_summary">Combine Recents, Playlists and Snapshots into a single tab</string>
   <string name="profile_view_all">View all</string>
+  <string name="continue_watching_title">Continue Watching</string>
+  <string name="continue_watching_subtitle">Pick up where you left off</string>
+  <string name="continue_watching_see_all">See all</string>
+  <string name="pref_continue_watching_title">Continue Watching</string>
+  <string name="pref_continue_watching_summary">Show recently played videos at the top of Home</string>
   <string name="profile_edit">Edit profile</string>
   <string name="profile_display_name">Display name</string>
   <string name="profile_choose_photo">Choose photo</string>
@@ -3234,4 +3267,9 @@
   <string name="player_skip_credits">Skip credits</string>
   <string name="player_skip_preview">Skip preview</string>
   <string name="player_skip_automatic">%1$s (automatic)</string>
+  <string name="lua_editor_title">Script editor</string>
+  <string name="lua_editor_fullscreen">Fullscreen editor</string>
+  <string name="lua_editor_exit_fullscreen">Exit fullscreen</string>
+  <string name="lua_editor_discard_title">Discard unsaved changes?</string>
+  <string name="lua_editor_discard_message">Your edits to \"%1$s\" have not been saved.</string>
 </resources>

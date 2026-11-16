@@ -915,6 +915,7 @@ class PlayerActivity :
     setupPlayerControls()
     setupAudioPlayerViewObserver()
     setupMotionInterpolationObserver()
+    setupLiveRendererSwitch()
     setupMediaSession()
     lifecycleScope.launch {
       thumbnailRepository.cacheRevision.drop(1).collect {
@@ -951,7 +952,9 @@ class PlayerActivity :
         ) { scripts, enabled, directory -> Triple(scripts, enabled, directory) }
           .collectLatest {
             delay(200)
-            if (!mpvInitialized || !player.userScriptsNeedReload()) return@collectLatest
+            if (!mpvInitialized) return@collectLatest
+            if (applyUserScriptChangesLive()) return@collectLatest
+            if (!player.userScriptsNeedReload()) return@collectLatest
             PlaybackSession.state.first { state ->
               state.phase !in setOf(PlaybackPhase.INITIALIZING, PlaybackPhase.LOADING, PlaybackPhase.STOPPING)
             }
@@ -1317,9 +1320,15 @@ class PlayerActivity :
           decoderPreferences.hdrScreenOutput.changes(),
           decoderPreferences.hdrScreenMode.changes(),
           appearancePreferences.liquidGlassInHdr.changes(),
-        ) { glass, hdr, hdrMode, glassInHdr ->
+          decoderPreferences.mediaCodecEmbed.changes(),
+        ) { glass, hdr, hdrMode, glassInHdr, mediaCodecEmbed ->
           Triple(
-            shouldUseTextureRendering(liquidGlass = glass, hdrOutput = hdr, liquidGlassInHdr = glassInHdr),
+            shouldUseTextureRendering(
+              liquidGlass = glass,
+              hdrOutput = hdr,
+              liquidGlassInHdr = glassInHdr,
+              mediaCodecEmbed = mediaCodecEmbed,
+            ),
             hdr,
             hdrMode,
           )
@@ -1333,8 +1342,16 @@ class PlayerActivity :
         }
       }
       lifecycleScope.launch {
-        decoderPreferences.dolbyVisionDirect.changes().distinctUntilChanged().collect { enabled ->
-          player.setOsdOverlay(enabled && DolbyVisionDirect.isBuildSupported)
+        combine(
+          decoderPreferences.dolbyVisionDirect.changes(),
+          decoderPreferences.mediaCodecEmbed.changes(),
+        ) { dolbyVisionDirect, mediaCodecEmbed ->
+          DolbyVisionDirect.wantsOsdOverlay(dolbyVisionDirect, mediaCodecEmbed)
+        }.distinctUntilChanged().collect { player.setOsdOverlay(it) }
+      }
+      lifecycleScope.launch {
+        repeatOnLifecycle(Lifecycle.State.STARTED) {
+          PlaybackSession.propString[ANDROID_VIDEO_RECT].collect { player.setVideoRect(it) }
         }
       }
     }
@@ -1578,6 +1595,38 @@ class PlayerActivity :
     PlaybackSession.setPropertyFloat("video-pan-y", mpvPanY)
     viewModel.onAmbientGeometryChanged()
     applySubtitleBlendMode()
+  }
+
+  /**
+   * FongMi build: gpu-next, Vulkan and Anime4K changes made while the player is open move the
+   * playing video to the new renderer instead of waiting for the core to be recreated.
+   */
+  private fun setupLiveRendererSwitch() {
+    if (!FongMiMpv.isBuildSupported) return
+    lifecycleScope.launch {
+      combine(
+        decoderPreferences.mediaCodecEmbed.changes(),
+        decoderPreferences.gpuNext.changes(),
+        decoderPreferences.useVulkan.changes(),
+        decoderPreferences.enableAnime4K.changes(),
+        decoderPreferences.anime4kMode.changes(),
+      ) { _, _, _, _, _ -> }
+        .drop(1)
+        .collect {
+          if (!canIssueMpvCommands()) return@collect
+          val switched = withContext(Dispatchers.IO) { player.switchRendererLive() } ?: return@collect
+          if (!canIssueMpvCommands()) return@collect
+          if (switched) {
+            // Shaders, HDR output and the motion core each depend on the renderer.
+            player.applyAnime4KShaders()
+            viewModel.refreshHdrScreenOutputForCurrentVideo()
+            viewModel.motionInterpolation.refresh()
+            applyVideoTransform()
+          } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            viewModel.showToast(getString(R.string.player_renderer_switch_failed))
+          }
+        }
+    }
   }
 
   /** Motion interpolation changes the rate the display should run at, so renegotiate it. */
@@ -3814,6 +3863,29 @@ class PlayerActivity :
     }
   }
 
+  /**
+   * FongMi build: syncs the selected scripts and loads or unloads them in the running core, which
+   * keeps playing. False when mpvRx does not manage the core's scripts, e.g. mpv.conf auto-loads.
+   */
+  private suspend fun applyUserScriptChangesLive(): Boolean {
+    if (!FongMiMpv.isBuildSupported || !PlaybackSession.managesUserScriptsLive) return false
+    val userScriptsKey = advancedPreferences.userScriptsConfigurationKey()
+    if (!PlaybackSession.userScriptsDiffer(userScriptsKey)) return true
+    val entries =
+      withContext(Dispatchers.IO) {
+        synchronized(USER_MPV_ASSET_LOCK) {
+          syncFromUserMpvDirectory()
+          rememberUserMpvAssetSelection(getSharedPreferences(MPV_ASSET_SYNC_PREFERENCES, MODE_PRIVATE))
+        }
+        MpvScriptAssets.autoloadEntries(filesDir)
+      }
+    return PlaybackSession.syncManagedUserScripts(
+      entries = entries,
+      location = advancedPreferences.mpvConfStorageUri.get(),
+      userScriptsKey = userScriptsKey,
+    )
+  }
+
   private fun restartForUserScriptChanges(replacementIntent: Intent? = null): Boolean {
     if (!mpvInitialized || !ownsPlaybackSession() || isFinishing || scriptRuntimeRestartPending || !player.userScriptsNeedReload()) return false
     val nextIntent = replacementIntent?.let(::Intent) ?: currentPlaybackIntentForScriptReload() ?: return false
@@ -5065,46 +5137,6 @@ class PlayerActivity :
 
     setIntentExtras(intent.extras)
 
-    lifecycleScope.launch(Dispatchers.IO) {
-      try {
-        // Load playback state (will skip track restoration if preferred language configured)
-        val hasState =
-          loadVideoPlaybackState(
-            identifier = loadedMediaIdentifier,
-            legacyIdentifier = loadedLegacyIdentifier,
-            loadGeneration = loadGeneration,
-            positionRestoreOverride = positionRestoreOverride,
-            initialPositionApplied = initialPositionApplied,
-          )
-        if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
-
-        // Apply track selection logic (defaults only apply when no saved state)
-        trackSelector.onFileLoaded(hasState)
-
-        // Apply default zoom only if there's no saved state
-        if (!hasState) {
-          withContext(Dispatchers.Main) {
-            if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@withContext
-            val zoomPreference = playerPreferences.defaultVideoZoom.get()
-            viewModel.setVideoZoom(zoomPreference)
-          }
-        }
-        withContext(Dispatchers.Main) {
-          if (PlaybackSession.isCurrentGeneration(loadGeneration)) applyVideoTransform()
-        }
-      } finally {
-        PlaybackSession.completePositionRestore(loadGeneration)
-        val restoredPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
-        if (restoredPosMs > 0) {
-          jellyfinSessionReporter?.reportPlaybackProgress(
-            positionMs = restoredPosMs,
-            isPaused = viewModel.paused ?: false,
-            eventName = "TimeUpdate",
-          )
-        }
-      }
-    }
-
     // Save to recently played when video actually loads and plays
     lifecycleScope.launch(Dispatchers.IO) {
       if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
@@ -5175,6 +5207,7 @@ class PlayerActivity :
             videoFileName = loadedFileName,
             networkConnectionId = networkConnectionId,
             expectedGeneration = loadGeneration,
+            selectFirst = false,
           )
         } else {
           // Regular file or direct network stream
@@ -5188,10 +5221,50 @@ class PlayerActivity :
               videoFilePath = filePath,
               videoFileName = loadedFileName,
               expectedGeneration = loadGeneration,
+              selectFirst = false,
             )
           }
         }
       }
+    }
+
+    val autoloadJob = subtitleAutoloadJob
+    lifecycleScope.launch(Dispatchers.IO) {
+      val restored = try {
+        loadVideoPlaybackState(
+          identifier = loadedMediaIdentifier,
+          legacyIdentifier = loadedLegacyIdentifier,
+          loadGeneration = loadGeneration,
+          positionRestoreOverride = positionRestoreOverride,
+          initialPositionApplied = initialPositionApplied,
+        )
+      } finally {
+        // Directory discovery must not hold the initial resume seek or paused-state restoration.
+        PlaybackSession.completePositionRestore(loadGeneration)
+        if (PlaybackSession.isCurrentGeneration(loadGeneration)) {
+          val restoredPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
+          if (restoredPosMs > 0) {
+            jellyfinSessionReporter?.reportPlaybackProgress(
+              positionMs = restoredPosMs,
+              isPaused = viewModel.paused ?: false,
+              eventName = "TimeUpdate",
+            )
+          }
+        }
+      }
+      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
+      withContext(Dispatchers.Main) {
+        if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@withContext
+        if (!restored.hasState) viewModel.setVideoZoom(playerPreferences.defaultVideoZoom.get())
+        applyVideoTransform()
+      }
+      autoloadJob?.join()
+      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
+      trackSelector.onFileLoaded(
+        hasState = restored.hasSavedTracks,
+        expectedGeneration = loadGeneration,
+        savedSubtitlesOff = restored.subtitlesOff,
+      )
     }
 
     updateMediaSessionMetadata(
@@ -5531,6 +5604,7 @@ class PlayerActivity :
         duration = duration.toInt(),
         isPositionRestorePending =
           PlaybackSession.isPositionRestorePending(PlaybackSession.state.value.activeGeneration),
+        isLive = PlaybackSession.isLiveMedia(),
         playbackSpeed = PlaybackSession.getPropertyDouble("speed") ?: DEFAULT_PLAYBACK_SPEED,
         videoZoom = PlaybackSession.videoZoom.value,
         sid = player.sid,
@@ -5582,26 +5656,32 @@ class PlayerActivity :
     return state
   }
 
+  private data class LoadedPlaybackState(
+    val hasState: Boolean = false,
+    val hasSavedTracks: Boolean = false,
+    val subtitlesOff: Boolean = false,
+  )
+
   private suspend fun loadVideoPlaybackState(
     identifier: String,
     legacyIdentifier: String?,
     loadGeneration: Long,
     positionRestoreOverride: PlaybackPositionRestoreOverride?,
     initialPositionApplied: Boolean,
-  ): Boolean {
+  ): LoadedPlaybackState {
     if (identifier.isBlank() || !PlaybackSession.isCurrentGeneration(loadGeneration)) {
-      return false
+      return LoadedPlaybackState()
     }
 
     PlaybackSession.state.value.currentItem?.takeIf { it.audiobook != null }?.let { item ->
       AudiobookPlayback.applyBookSettings(item, loadGeneration)
-      return true
+      return LoadedPlaybackState(hasState = true)
     }
 
     return runCatching {
       val state = resolvePlaybackState(identifier, legacyIdentifier)
 
-      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@runCatching false
+      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@runCatching LoadedPlaybackState()
 
       if (positionRestoreOverride == null) {
         if (!initialPositionApplied) {
@@ -5619,19 +5699,23 @@ class PlayerActivity :
           }
         }
       }
-      applyPlaybackState(state, restoreAudioTrack = positionRestoreOverride == null)
+      applyPlaybackState(state, restoreAudioTrack = positionRestoreOverride == null, loadGeneration = loadGeneration)
 
-      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@runCatching false
+      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@runCatching LoadedPlaybackState()
 
       withContext(Dispatchers.Main) {
         if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@withContext
         applyDefaultSettings(state)
       }
 
-      state != null || positionRestoreOverride != null
+      LoadedPlaybackState(
+        hasState = state != null || positionRestoreOverride != null,
+        hasSavedTracks = state != null,
+        subtitlesOff = state != null && state.sid <= 0,
+      )
     }.onFailure { e ->
       Log.e(TAG, "Error loading playback state", e)
-    }.getOrDefault(false)
+    }.getOrDefault(LoadedPlaybackState())
   }
 
   /**
@@ -5644,6 +5728,7 @@ class PlayerActivity :
   private suspend fun applyPlaybackState(
     state: PlaybackStateEntity?,
     restoreAudioTrack: Boolean,
+    loadGeneration: Long,
   ) {
     if (state == null) return
 
@@ -5656,23 +5741,20 @@ class PlayerActivity :
       Log.d(TAG, "Restoring ${externalSubUris.size} external subtitle(s)")
 
       for (subUri in externalSubUris) {
+        if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return
         viewModel.addSubtitleSuspend(Uri.parse(subUri), select = false, silent = true)
       }
     }
+    if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return
 
-    // Restore explicit selections as well as "off" so mpv's pre-load language choice cannot
-    // override a saved manual choice.
-    val restoredSid = state.sid.takeIf { it > 0 } ?: -1
-    if (player.sid != restoredSid) {
-      player.sid = restoredSid
-      if (restoredSid > 0) Log.d(TAG, "Restored primary subtitle track: $restoredSid (user selection)")
-    }
-
-    val restoredSecondarySid = state.secondarySid.takeIf { it > 0 } ?: -1
-    if (player.secondarySid != restoredSecondarySid) {
-      player.secondarySid = restoredSecondarySid
-      if (restoredSecondarySid > 0) {
-        Log.d(TAG, "Restored secondary subtitle track: $restoredSecondarySid (user selection)")
+    if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.SUBTITLE_TRACK_SELECTION)) {
+      val restoredSid = state.sid.takeIf { it > 0 }?.toString() ?: "no"
+      if (player.sid != (state.sid.takeIf { it > 0 } ?: -1)) {
+        PlaybackSession.commandForGeneration(loadGeneration, "set", "sid", restoredSid)
+      }
+      val restoredSecondarySid = state.secondarySid.takeIf { it > 0 }?.toString() ?: "no"
+      if (player.secondarySid != (state.secondarySid.takeIf { it > 0 } ?: -1)) {
+        PlaybackSession.commandForGeneration(loadGeneration, "set", "secondary-sid", restoredSecondarySid)
       }
     }
 
@@ -5681,8 +5763,10 @@ class PlayerActivity :
       forceAssOverride = subtitlesPreferences.overrideAssSubs.get(),
     )
 
-    if (restoreAudioTrack && state.aid > 0 && player.aid != state.aid) {
-      player.aid = state.aid
+    if (restoreAudioTrack && state.aid > 0 && player.aid != state.aid &&
+      !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)
+    ) {
+      PlaybackSession.commandForGeneration(loadGeneration, "set", "aid", state.aid.toString())
       Log.d(TAG, "Restored audio track: ${state.aid} (user selection)")
     }
 

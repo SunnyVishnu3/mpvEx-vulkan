@@ -22,6 +22,9 @@ class DecoderPreferences(
 ) {
   val profile = preferenceStore.getString("mpv_profile", "fast")
   val tryHWDecoding = preferenceStore.getBoolean("try_hw_dec", true)
+
+  /** vo=mediacodec_embed: MediaCodec draws every video straight to the screen, without mpv's renderer. */
+  val mediaCodecEmbed = preferenceStore.getBoolean("mediacodec_embed", false)
   val gpuNext = preferenceStore.getBoolean("gpu_next")
   val useVulkan = preferenceStore.getBoolean("use_vulkan", false)
   val hdrScreenOutput = preferenceStore.getBoolean("hdr_screen_output", false)
@@ -30,6 +33,10 @@ class DecoderPreferences(
 
   /** FongMi build: let MediaCodec render Dolby Vision directly, with subtitles on an overlay. */
   val dolbyVisionDirect = preferenceStore.getBoolean("dolby_vision_direct", false)
+  val doviProfile7 = preferenceStore.getEnum("dovi_profile7", DolbyVisionProfile7.Automatic)
+
+  /** FongMi build: how hardware-decoded frames are imported into Vulkan. */
+  val vulkanFrameImport = preferenceStore.getEnum("vulkan_frame_import", VulkanFrameImport.Auto)
 
   /** Boost SDR content into the HDR range when using the Linear HDR pipeline. */
   val boostSdrToHdr = preferenceStore.getBoolean("boost_sdr_to_hdr", true)

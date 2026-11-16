@@ -31,7 +31,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -182,7 +181,6 @@ import app.gyrolet.mpvrx.ui.player.controls.components.SeekPlayerUpdate
 import app.gyrolet.mpvrx.ui.player.controls.components.SeekbarWithTimers
 import app.gyrolet.mpvrx.ui.player.controls.components.TextPlayerUpdate
 import app.gyrolet.mpvrx.ui.player.controls.components.VolumeSlider
-import app.gyrolet.mpvrx.ui.player.controls.components.fadingHorizontalScroll
 import app.gyrolet.mpvrx.ui.player.controls.components.playerButtonContentColor
 import app.gyrolet.mpvrx.ui.player.controls.components.rememberBufferingState
 import app.gyrolet.mpvrx.ui.player.controls.components.BufferingPhase
@@ -190,7 +188,6 @@ import app.gyrolet.mpvrx.ui.player.controls.components.rememberTvInitialFocusReq
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import app.gyrolet.mpvrx.ui.player.controls.components.tvInitialFocus
 import app.gyrolet.mpvrx.ui.player.controls.components.sheets.toFixed
-import app.gyrolet.mpvrx.ui.theme.AppMotion
 import app.gyrolet.mpvrx.utils.device.DeviceFormFactor
 import app.gyrolet.mpvrx.ui.theme.playerRippleConfiguration
 import app.gyrolet.mpvrx.ui.theme.spacing
@@ -402,6 +399,7 @@ fun PlayerControls(
   val liquidGlassPreference by appearancePreferences.liquidGlassEnabled.collectAsState()
   val liquidGlassInHdr by appearancePreferences.liquidGlassInHdr.collectAsState()
   val hdrOutputPreference by koinInject<DecoderPreferences>().hdrScreenOutput.collectAsState()
+  val mediaCodecEmbedPreference by koinInject<DecoderPreferences>().mediaCodecEmbed.collectAsState()
   // Glass needs the video on the Compose-recordable renderer, so this mirrors the renderer choice.
   // When HDR output keeps the video on a native surface ("Liquid glass in HDR" off, or HDR owned by
   // mpv.conf), every player control uses its regular form, exactly as with Liquid Glass off.
@@ -410,6 +408,7 @@ fun PlayerControls(
       liquidGlass = liquidGlassPreference,
       hdrOutput = hdrOutputPreference,
       liquidGlassInHdr = liquidGlassInHdr,
+      mediaCodecEmbed = mediaCodecEmbedPreference,
     )
   val forceDarkButtonBackground by appearancePreferences.forceDarkPlayerButtonsBackground.collectAsState()
   val portraitSeekbarPlacement by appearancePreferences.portraitSeekbarPlacement.collectAsState()
@@ -1434,26 +1433,26 @@ fun PlayerControls(
           // pills have twice the old 8dp clearance, independently of the tighter seekbar gaps.
           val customRowBottomOffset = bottomClusterTop + customButtonsGap - CustomButtonsRowInsetVertical
           val customRowEdgeMargin = spacing.large - CustomButtonsRowInsetHorizontal
-          val customRowAboveSkipChip =
-            showLandscapeLeftCustomButtons || showLandscapeRightCustomButtons || showPortraitCustomButtons
-          val customRowVisibleHeight =
+          val hasCustomRowInOrientation =
+            if (isPortrait) customButtons.isNotEmpty() else (leftCustomButtons.isNotEmpty() || rightCustomButtons.isNotEmpty())
+          val customRowRestingHeight =
             (maxOf(
-              if (showLandscapeLeftCustomButtons) measured(bottomHeights.leftCustomRow, CustomButtonsRowFallbackHeight) else 0.dp,
-              if (showLandscapeRightCustomButtons || showPortraitCustomButtons) measured(bottomHeights.rightCustomRow, CustomButtonsRowFallbackHeight) else 0.dp,
+              if (!isPortrait && leftCustomButtons.isNotEmpty()) {
+                measured(bottomHeights.leftCustomRow, CustomButtonsRowFallbackHeight)
+              } else {
+                0.dp
+              },
+              if ((!isPortrait && rightCustomButtons.isNotEmpty()) || (isPortrait && customButtons.isNotEmpty())) {
+                measured(bottomHeights.rightCustomRow, CustomButtonsRowFallbackHeight)
+              } else {
+                0.dp
+              },
             ) - CustomButtonsRowInsetVertical * 2).coerceAtLeast(0.dp)
-          val visibleBottomClusterTop = when {
-            areButtonsVisible -> bottomClusterTop
-            seekbarVisible -> (bandCenters[BottomSlot.Seekbar] ?: clusterEdge) + bandHeight(BottomSlot.Seekbar) / 2
-            else -> clusterEdge
-          }
-          val skipChipBottomTarget =
-            visibleBottomClusterTop +
-              if (customRowAboveSkipChip) customButtonsGap + customRowVisibleHeight + spacing.smaller else spacing.smaller
-          val skipChipBottomOffset by animateDpAsState(
-            targetValue = skipChipBottomTarget,
-            animationSpec = if (reduceMotion) snap() else AppMotion.Spatial.StandardDp,
-            label = "skip_chip_bottom_offset",
-          )
+          // Keep the skip marker anchored at its resting clearance above the bottom controls
+          // cluster whether controls are visible or hidden (#986).
+          val skipChipBottomOffset =
+            bottomClusterTop +
+              if (hasCustomRowInOrientation) customButtonsGap + customRowRestingHeight + spacing.smaller else spacing.smaller
 
           val skipChipVisible =
             currentSkippableSegment != null &&
@@ -2223,7 +2222,9 @@ fun PlayerControls(
               (remaining ?: 0f).takeIf { it > 0f }
                 ?: (seekbarDuration - displayedSeekbarPosition).coerceAtLeast(0f)
 
+            val isLiveMedia by viewModel.isLiveMedia.collectAsState()
             SeekbarWithTimers(
+              isLive = isLiveMedia,
               position = displayedSeekbarPosition,
               committedPosition = precisePosition,
               externalScrubbing = isHorizontalSeekActive,

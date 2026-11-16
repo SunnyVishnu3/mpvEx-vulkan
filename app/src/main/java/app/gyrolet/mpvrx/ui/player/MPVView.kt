@@ -115,14 +115,16 @@ class MPVView(
     }
 
   init {
+    val mediaCodecEmbed = decoderPreferences.mediaCodecEmbed.get()
     setTextureRendering(
       shouldUseTextureRendering(
         liquidGlass = appearancePreferences.liquidGlassEnabled.get(),
         hdrOutput = decoderPreferences.hdrScreenOutput.get(),
         liquidGlassInHdr = appearancePreferences.liquidGlassInHdr.get(),
+        mediaCodecEmbed = mediaCodecEmbed,
       ),
     )
-    setOsdOverlay(DolbyVisionDirect.isEnabled(decoderPreferences))
+    setOsdOverlay(DolbyVisionDirect.wantsOsdOverlay(decoderPreferences.dolbyVisionDirect.get(), mediaCodecEmbed))
   }
 
   /** A slow Surface must not prevent the media load and its watchdog from starting. */
@@ -164,19 +166,6 @@ class MPVView(
   }
 
   /**
-   * Configures the process-wide player and binds this view as its current rendering surface.
-   * Re-entering the player reuses the live core; it never creates a second native instance.
-   */
-  fun initializeSession(
-    configDir: String,
-    cacheDir: String,
-  ): Result<Boolean> {
-    val result = initializeCoreSession(configDir, cacheDir)
-    if (result.isSuccess) attachSessionSurface()
-    return result
-  }
-
-  /**
    * Configures the process-wide native core without touching Android view state.
    *
    * Keeping the Surface handoff out of this method lets [PlayerActivity] overlap the expensive
@@ -195,7 +184,8 @@ class MPVView(
     MpvConfigOverridePolicy.configure(advancedPreferences.mpvConfOverrides.get())
     // The core key deliberately ignores forceOpenGlFallback so a failed Vulkan attempt does not
     // invalidate the very key it is retrying under.
-    val requestedBackend = selectRenderBackend(inputs.anime4kEnabled, inputs.gpuNextEnabled, inputs.vulkanCapable)
+    val requestedBackend =
+      selectRenderBackend(inputs.mediaCodecEmbed, inputs.anime4kEnabled, inputs.gpuNextEnabled, inputs.vulkanCapable)
     val scriptsKey = advancedPreferences.userScriptsConfigurationKey()
     // The audio output and passthrough are init options too; a reused core would keep the old ones.
     val audioKey = "${audioPreferences.audioOutput.get().name},${audioPreferences.audioPassthrough.get().name}"
@@ -319,6 +309,7 @@ class MPVView(
    */
   private class InitInputs(
     val profile: String,
+    val mediaCodecEmbed: Boolean,
     val anime4kEnabled: Boolean,
     val gpuNextEnabled: Boolean,
     val vulkanCapable: Boolean,
@@ -362,6 +353,7 @@ class MPVView(
     screenshotDirectory.mkdirs()
     return InitInputs(
       profile = decoderPreferences.profile.get(),
+      mediaCodecEmbed = decoderPreferences.mediaCodecEmbed.get(),
       // These three are the inputs to the renderer choice. The choice itself is not precomputed
       // because it also depends on forceOpenGlFallback, which differs on the Vulkan retry attempt.
       anime4kEnabled = decoderPreferences.enableAnime4K.get() && decoderPreferences.anime4kMode.get() != "OFF",
@@ -470,17 +462,20 @@ class MPVView(
     val inputs = awaitInitInputs()
     PlaybackSession.setOptionString("profile", inputs.profile)
     val backend = selectRenderBackend(
-      inputs.anime4kEnabled, inputs.gpuNextEnabled, inputs.vulkanCapable && !forceOpenGlFallback,
+      inputs.mediaCodecEmbed, inputs.anime4kEnabled, inputs.gpuNextEnabled,
+      inputs.vulkanCapable && !forceOpenGlFallback,
     )
+    val mediaCodecEmbed = backend.vo == MediaCodecEmbed.VO
     val useVulkan = backend.gpuApi == "vulkan"
-    val hwdecMode = preferredHwdecMode(useVulkan)
+    // MediaCodec embed accepts only MediaCodec's own buffers: no copy-back, no software decoding.
+    val hwdecMode = if (mediaCodecEmbed) Decoder.HWPlus.value else preferredHwdecMode(useVulkan)
     PlaybackSession.setVideoOutput(backend.vo)
     PlaybackSession.setOptionString("gpu-api", backend.gpuApi)
     PlaybackSession.setOptionString("gpu-context", backend.gpuContext)
 
     val isLinearAvailable = useVulkan && backend.vo == "gpu-next"
     val hdrScreenMode =
-      if (!inputs.hdrScreenOutputEnabled) {
+      if (!inputs.hdrScreenOutputEnabled || mediaCodecEmbed) {
         HdrScreenMode.OFF
       } else {
         if (inputs.hdrScreenModePreference == HdrScreenMode.LINEAR && !isLinearAvailable) {
@@ -503,7 +498,7 @@ class MPVView(
       val hardwareDecoderCodecs = inputs.hardwareDecoderCodecs
       PlaybackSession.setOptionString(
         "hwdec",
-        if (hardwareDecoderCodecs.isEmpty()) "no" else hwdecMode,
+        if (hardwareDecoderCodecs.isEmpty() && !mediaCodecEmbed) "no" else hwdecMode,
       )
       if (hardwareDecoderCodecs.isNotEmpty()) {
         PlaybackSession.setOptionString("hwdec-codecs", hardwareDecoderCodecs.joinToString(","))
@@ -515,7 +510,22 @@ class MPVView(
     // rendering heuristic, matching mpv's defaults.
     PlaybackSession.setOptionString("vd-lavc-dr", "auto")
 
-    if (inputs.useYuv420p) {
+    // mpv.conf is parsed during init, after these, so its own values still win.
+    if (FongMiMpv.isBuildSupported) {
+      PlaybackSession.setOptionString(
+        "android-vulkan-aimagereader-backend",
+        decoderPreferences.vulkanFrameImport.get().mpvValue,
+      )
+      PlaybackSession.setOptionString(
+        "demuxer-dovi-profile7",
+        decoderPreferences.doviProfile7.get().mpvValueFor(directOutput = false),
+      )
+      // postInitOptions loads the user scripts itself, so they can be unloaded again live.
+      PlaybackSession.setOptionString("load-scripts", "no")
+    }
+
+    // Video filters cannot touch MediaCodec embed's buffers and would stop the video.
+    if (inputs.useYuv420p && !mediaCodecEmbed) {
       PlaybackSession.setOptionString("vf", "format=yuv420p")
     }
     inputs.filterValues.forEach { (property, value) ->
@@ -618,7 +628,8 @@ class MPVView(
 
     // libmpv is initialized here, but no file has been loaded yet. Unlike initOptions(),
     // it is safe to run change-list and shader property commands here.
-    pendingStartupShaders?.let { selection ->
+    // MediaCodec embed bypasses mpv's renderer, so it gets no shaders.
+    pendingStartupShaders?.takeIf { it.backend.vo != MediaCodecEmbed.VO }?.let { selection ->
       if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) {
         applyAnime4KShaders(selection.backend.vo, selection.backend.gpuApi)
       }
@@ -629,8 +640,15 @@ class MPVView(
     }
     pendingStartupShaders = null
 
-    when (decoderPreferences.debanding.get()) {
-      Debanding.None -> {}
+    if (FongMiMpv.isBuildSupported) {
+      PlaybackSession.loadManagedUserScripts(
+        MpvScriptAssets.autoloadEntries(context.filesDir),
+        advancedPreferences.mpvConfStorageUri.get(),
+      )
+    }
+
+    when (decoderPreferences.debanding.get().takeUnless { MediaCodecEmbed.isActive() }) {
+      null, Debanding.None -> {}
       Debanding.CPU -> PlaybackSession.command("vf", "add", "@deband:gradfun=radius=12")
       Debanding.GPU -> PlaybackSession.setOptionString("deband", "yes")
     }
@@ -748,6 +766,8 @@ class MPVView(
     PlaybackSession.bindSurface(
       surface, width, height, this,
       ownerIsActive = ::isCurrentSurface,
+      // This view lays out android-video-rect and carries FongMi's subtitle overlay.
+      hostsDirectOutput = true,
       onRendererReady = {
         if (isCurrentSurface() && PlaybackSession.isRendererReadyFor(this)) notifyRendererReady()
       },
@@ -996,6 +1016,13 @@ class MPVView(
         "secondary-sub-pos" to
           clampSubtitlePosition(subtitlesPreferences.secondarySubPos.get()).toString(),
       )
+      if (FongMiMpv.isBuildSupported) {
+        add("sub-offset-y" to subtitlesPreferences.subOffsetY.get().toString())
+        add("secondary-sub-offset-y" to subtitlesPreferences.secondarySubOffsetY.get().toString())
+        add("image-subs-brightness" to subtitlesPreferences.imageSubsBrightness.get().toString())
+        add("image-subs-override" to if (subtitlesPreferences.imageSubsOverride.get()) "yes" else "no")
+        add("image-subs-color" to subtitlesPreferences.imageSubsColor.get().toColorHexString())
+      }
     }
   }
 
@@ -1063,6 +1090,8 @@ class MPVView(
     activeGpuApi: String,
   ) {
     runCatching {
+      // MediaCodec embed bypasses mpv's renderer; shaders would never reach the picture.
+      if (activeVo == MediaCodecEmbed.VO) return
       val isGpuNext = activeVo == "gpu-next"
       val useVulkan = activeGpuApi == "vulkan"
 
@@ -1134,15 +1163,73 @@ class MPVView(
     )
 
   /**
+   * FongMi build: moves the playing video to the renderer the gpu-next, Vulkan and Anime4K settings
+   * now select, without recreating the core. Null when the renderer already matches, else whether
+   * mpv switched. Blocks while mpv rebuilds the output, so call it off the main thread.
+   */
+  internal fun switchRendererLive(): Boolean? {
+    // An OpenGL retry after a failed Vulkan start keeps the renderer it could open, and mpv.conf
+    // keeps a renderer it chose itself.
+    if (!FongMiMpv.isBuildSupported || forceOpenGlFallback ||
+      MpvConfigOverridePolicy.isOwnedByMpvConf("gpu-api") || MpvConfigOverridePolicy.isOwnedByMpvConf("gpu-context")
+    ) {
+      return null
+    }
+    val target =
+      selectRenderBackend(
+        mediaCodecEmbed = decoderPreferences.mediaCodecEmbed.get(),
+        anime4kEnabled = decoderPreferences.enableAnime4K.get() && decoderPreferences.anime4kMode.get() != "OFF",
+        gpuNextEnabled = decoderPreferences.gpuNext.get(),
+        vulkanEnabled =
+          RendererBackendPolicy.canUseVulkan(
+            buildIncludesVulkan = BuildConfig.MPV_SUPPORTS_VULKAN,
+            deviceSupportsVulkan = VulkanCapabilities.isDeviceSupported(context),
+            userEnabledVulkan = decoderPreferences.useVulkan.get(),
+            forceOpenGlFallback = false,
+          ),
+      )
+    val current =
+      RenderBackendSelection(
+        vo = PlaybackSession.videoOutput,
+        gpuApi = PlaybackSession.getPropertyString("gpu-api").orEmpty(),
+        gpuContext = PlaybackSession.getPropertyString("gpu-context").orEmpty(),
+        reason = "running",
+      )
+    if (target.configurationKey == current.configurationKey) return null
+    // android-set-gpu-output moves only between GPU renderers; MediaCodec embed needs a new core.
+    if (target.vo == MediaCodecEmbed.VO || current.vo == MediaCodecEmbed.VO) return false
+    val switched =
+      PlaybackSession.switchGpuOutput(
+        gpuNext = target.vo == "gpu-next",
+        vulkan = target.gpuApi == "vulkan",
+        fromBackendKey = current.configurationKey,
+        toBackendKey = target.configurationKey,
+      )
+    // Cached init inputs hold the previous renderer selection.
+    if (switched) preparedInitInputs = null
+    return switched
+  }
+
+  /**
    * Pure decision over already-resolved ingredients. [initOptions] passes the precomputed values;
-   * [initializeSession] resolves them itself because it needs the selection for the core key and
+   * [initializeCoreSession] resolves them itself because it needs the selection for the core key and
    * must ignore [forceOpenGlFallback] there.
    */
   private fun selectRenderBackend(
+    mediaCodecEmbed: Boolean,
     anime4kEnabled: Boolean,
     gpuNextEnabled: Boolean,
     vulkanEnabled: Boolean,
   ): RenderBackendSelection {
+
+    if (mediaCodecEmbed) {
+      return RenderBackendSelection(
+        vo = MediaCodecEmbed.VO,
+        gpuApi = "opengl",
+        gpuContext = "android",
+        reason = "MediaCodec embed enabled: the decoder draws straight to the Surface",
+      )
+    }
 
     if (anime4kEnabled && gpuNextEnabled && !vulkanEnabled) {
       return RenderBackendSelection(

@@ -367,6 +367,17 @@ object SearchablePreferences {
           screen = PlayerPreferencesScreen,
         ),
       )
+      if (app.gyrolet.mpvrx.BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
+        add(
+          SearchablePreference(
+            titleRes = R.string.pref_keep_video_frame_title,
+            summaryRes = R.string.pref_keep_video_frame_summary,
+            keywords = listOf("black", "flash", "frame", "gapless", "next", "transition"),
+            category = "Player",
+            screen = PlayerPreferencesScreen,
+          ),
+        )
+      }
       add(
         SearchablePreference(
           titleRes = R.string.pref_auto_pip_title,
@@ -918,6 +929,15 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_decoder_mediacodec_embed_title,
+          summaryRes = R.string.pref_decoder_mediacodec_embed_summary,
+          keywords = listOf("mediacodec", "embed", "direct", "output", "battery", "vo"),
+          category = "Decoder",
+          screen = DecoderPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_decoder_gpu_next_title,
           summaryRes = R.string.pref_decoder_gpu_next_summary,
           keywords = listOf("gpu", "next", "rendering", "backend", "vulkan", "opengl"),
@@ -957,6 +977,22 @@ object SearchablePreferences {
             titleRes = R.string.pref_decoder_dolby_vision_direct_title,
             summaryRes = R.string.pref_decoder_dolby_vision_direct_summary,
             keywords = listOf("dolby vision", "dv", "dovi", "hdr", "passthrough", "direct", "mediacodec"),
+            category = "Decoder",
+            screen = DecoderPreferencesScreen,
+          ),
+        )
+        add(
+          SearchablePreference(
+            titleRes = R.string.pref_decoder_dovi_p7_title,
+            keywords = listOf("dolby vision", "dv", "dovi", "profile 7", "fel", "mel", "enhancement layer", "8.1", "hdr10"),
+            category = "Decoder",
+            screen = DecoderPreferencesScreen,
+          ),
+        )
+        add(
+          SearchablePreference(
+            titleRes = R.string.pref_decoder_vulkan_import_title,
+            keywords = listOf("vulkan", "aimagereader", "mediacodec", "import", "compute", "fragment", "direct"),
             category = "Decoder",
             screen = DecoderPreferencesScreen,
           ),
@@ -1601,6 +1637,7 @@ object SearchablePreferences {
         anchorItemIndex = 3,
         SearchEntrySpec(R.string.pref_tree_flatten_depth_title, listOf("tree", "folder", "path", "flatten", "compression")),
         SearchEntrySpec(R.string.ui_dual_pane_view, listOf("tablet", "two pane", "split", "folder")),
+        SearchEntrySpec(R.string.pref_continue_watching_title, listOf("recent", "recently played", "resume", "home", "carousel")),
         SearchEntrySpec(R.string.ui_delete_folder_all_contents, listOf("delete", "folder", "all files", "media only")),
       )
       addSearchEntries(
