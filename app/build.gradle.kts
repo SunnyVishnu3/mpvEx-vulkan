@@ -403,15 +403,13 @@ room {
   schemaDirectory("$projectDir/schemas")
 }
 
-// Ship no ART profiles: AGP otherwise compiles the AndroidX libraries' own profiles into each release.
-tasks.configureEach {
-  if (name.startsWith("compile") && name.endsWith("ArtProfile")) enabled = false
-}
-
-configurations.configureEach {
-  // AndroidX pulls ProfileInstaller in only to install those profiles.
-  exclude(group = "androidx.profileinstaller", module = "profileinstaller")
-}
+// ART Baseline Profile is provided at app/src/main/baseline-prof.txt.
+// AGP compiles it into binary art / artprofile assets for each release/preview variant.
+// ProfileInstaller is required at runtime to install the profile on first launch on API 24-33
+// devices (API 34+ use the Cloud Profile path).
+//
+// NOTE: compileArtProfile tasks are intentionally left enabled so that AGP packages
+//       the compiled profile into the APK / AAB's assets/dexopt/ directory.
 
 dependencies {
   implementation("sh.measure:measure-android:0.22.0")
@@ -427,6 +425,11 @@ dependencies {
   implementation(libs.androidx.ui.tooling.preview)
   debugImplementation(libs.androidx.ui.tooling)
   debugImplementation(libs.leakcanary.android)
+  // ProfileInstaller installs the compiled Baseline Profile on first app launch on API 24-33
+  // devices so ART can AOT-compile the hot methods before the user interacts with the app.
+  // On API 34+ the system uses Cloud Profiles; ProfileInstaller is still required by AGP's
+  // compileArtProfile task to produce the dexopt assets in the APK/AAB.
+  implementation(libs.androidx.profileinstaller)
   implementation(libs.bundles.compose.navigation3)
   implementation(libs.androidx.appcompat)
   implementation(libs.androidx.core.ktx)
