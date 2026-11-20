@@ -36,6 +36,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.gyrolet.mpvrx.R
+import app.gyrolet.mpvrx.repository.lyrics.PlaybackLyricsSnapshot
 import app.gyrolet.mpvrx.domain.lyrics.LyricsDraft
 import app.gyrolet.mpvrx.ui.player.controls.components.sheets.AudioPropertyItem
 import app.gyrolet.mpvrx.data.network.client.NetworkMimeTypes
@@ -60,6 +61,7 @@ import app.gyrolet.mpvrx.preferences.MpvConfigOverridePolicy
 import app.gyrolet.mpvrx.preferences.IntroSegmentProvider
 import app.gyrolet.mpvrx.preferences.PlayerPreferences
 import app.gyrolet.mpvrx.preferences.SubtitlesPreferences
+import app.gyrolet.mpvrx.preferences.YtdlPreferences
 import app.gyrolet.mpvrx.repository.IntroDbLookupOutcome
 import app.gyrolet.mpvrx.repository.IntroDbLookupRequest
 import app.gyrolet.mpvrx.repository.IntroDbRepository
@@ -88,6 +90,7 @@ import app.gyrolet.mpvrx.ui.player.controls.components.sheets.EqualizerState
 import app.gyrolet.mpvrx.ui.player.controls.components.sheets.activeFilters
 import app.gyrolet.mpvrx.ui.player.controls.components.sheets.recommendedPreampDb
 import app.gyrolet.mpvrx.ui.player.ytdlp.YtdlpManager
+import app.gyrolet.mpvrx.ui.player.ytdlp.YtdlpOptionSettings
 import app.gyrolet.mpvrx.ui.player.screenshot.ScreenshotSaver
 import app.gyrolet.mpvrx.ui.player.screenshot.ScreenshotSettings
 import app.gyrolet.mpvrx.ui.preferences.CustomButton
@@ -226,6 +229,7 @@ class PlayerViewModel(
   private val gesturePreferences: GesturePreferences by inject()
   private val audioPreferences: AudioPreferences by inject()
   private val subtitlesPreferences: SubtitlesPreferences by inject()
+  private val ytdlPreferences: YtdlPreferences by inject()
   private val aiPreferences: app.gyrolet.mpvrx.preferences.AiPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()
   private val decoderPreferences: DecoderPreferences by inject()
@@ -616,6 +620,7 @@ class PlayerViewModel(
   private val renderPrepDispatcher = Dispatchers.Default.limitedParallelism(1)
   private var autoCropJob: Job? = null
   private var autoCropReadinessJob: Job? = null
+  private var autoCropRetryJob: Job? = null
   private var autoCropAnalyzedGeneration = -1L
   private var autoCropApplied = false
   // Memory-only analysis cache. This is not playback history and does not enable auto-crop.
@@ -906,8 +911,14 @@ class PlayerViewModel(
   }
 
   fun selectAudioTrack(track: TrackNode) {
+    // This is the one place a user picks an audio track by hand, so this is the one place
+    // a manual-selection mark is created. The mark is keyed by the item's stable id (the
+    // playback-state key) and binds the exact track id picked; toggling the current track
+    // off is a manual pick of "no audio" and is marked as 0.
+    val identifier = PlaybackSession.state.value.currentItem?.stableId.orEmpty()
     if (getTrackSelectionId("aid") == track.id) {
       setTrackSelectionId("aid", null)
+      ManualAudioSelectionTracker.mark(identifier, 0)
       return
     }
 
@@ -918,10 +929,16 @@ class PlayerViewModel(
       val selectedVideo = pairedYtdlTrack(track, TrackNode::isVideo)
         ?: allTracks.value.firstOrNull { candidate -> candidate.isVideo && candidate.isSelected }
       val selector = buildYtdlFormatSelector(videoTrack = selectedVideo, audioTrack = track)
-      if (selector != null && host?.reloadCurrentYtdlFormat(selector) == true) return
+      if (selector != null && host?.reloadCurrentYtdlFormat(selector) == true) {
+        // The reload renumbers the tracks, so the picked id cannot be marked yet. The
+        // restore path resolves this pending mark to the track the reload selected.
+        ManualAudioSelectionTracker.markReloadPending(identifier)
+        return
+      }
     }
 
     setTrackSelectionId("aid", track.id)
+    ManualAudioSelectionTracker.mark(identifier, track.id)
   }
 
   private fun currentItemRequiresYtdlp(): Boolean {
@@ -1195,6 +1212,15 @@ class PlayerViewModel(
   )
 
   val lyricsUiState = MutableStateFlow(LyricsUiState())
+  private val lyricsPublisher = Any()
+  private var lyricsPublisherActive = false
+
+  private fun releaseLyricsPublisher() {
+    if (lyricsPublisherActive) {
+      lyricsRepository.releasePlaybackLyrics(lyricsPublisher)
+      lyricsPublisherActive = false
+    }
+  }
 
   data class LyricsEditTarget(
     val mediaPath: String,
@@ -1366,6 +1392,7 @@ class PlayerViewModel(
 
   /** The file the lyrics state on screen belongs to, so a track change nobody saw is noticed. */
   private var lyricsStatePath: String? = null
+  private var lyricsStateGeneration = 0L
 
   /**
    * Brings the lyrics back in line with what is actually playing.
@@ -1495,6 +1522,7 @@ class PlayerViewModel(
     lastLyricsLoadRequest = request
     val isNewTrack = lyricsStatePath != path
     lyricsStatePath = path
+    lyricsStateGeneration = generation
 
     lyricsUiState.value = if (isNewTrack) {
       LyricsUiState(isLoading = true, onlineEnabled = allowOnline)
@@ -2345,6 +2373,33 @@ fun restartFromBeginning() {
   private val _externalSubtitles = mutableListOf<String>()
   val externalSubtitles: List<String> get() = _externalSubtitles.toList()
 
+  // External audio tracking, mirroring the subtitle list above but scoped by load
+  // generation instead of by media title: a title can repeat across different files (and
+  // stay the same across a reload), which would leave a previous file's URIs in the list —
+  // the next file would then skip re-adding its own tracks and could even persist the
+  // previous file's URIs under its own record. The generation changes on every load, so
+  // the list is reset the first time it is touched under a new generation.
+  private val _externalAudioTracks = mutableListOf<String>()
+  val externalAudioTracks: List<String>
+    get() {
+      syncExternalAudioScope()
+      return _externalAudioTracks.toList()
+    }
+
+  @Volatile
+  private var externalAudioGeneration: Long = -1L
+
+  private fun syncExternalAudioScope() {
+    val generation = PlaybackSession.state.value.generation
+    if (externalAudioGeneration != generation) {
+      externalAudioGeneration = generation
+      _externalAudioTracks.clear()
+    }
+  }
+
+  // Mutex for external audio adds, same purpose as subtitleAddMutex below.
+  private val audioAddMutex = Mutex()
+
   // Mutex to prevent race-condition duplicates when scan adds multiple subtitle URIs concurrently
   private val subtitleAddMutex = Mutex()
 
@@ -2585,6 +2640,40 @@ fun restartFromBeginning() {
 
   init {
     syncAmbientParamsForStyle(_ambientStyle.value)
+    viewModelScope.launch {
+      audioPreferences.floatingLyricsEnabled.changes().distinctUntilChanged().collectLatest { enabled ->
+        if (!enabled) return@collectLatest
+        try {
+          combine(lyricsUiState, _isMpvCoreReady, isAudioOnly, PlaybackSession.state) { lyrics, ready, audio, session ->
+            val item = session.currentItem
+            val path = item?.originalUri
+            if (ready && audio && item != null && item.audiobook == null && !path.isNullOrBlank() &&
+              session.generation > 0L && lyricsStateGeneration == session.generation && lyricsStatePath == path
+            ) {
+              PlaybackLyricsSnapshot(
+                mediaPath = path,
+                generation = session.generation,
+                lyrics = lyrics.lyrics,
+                offsetMs = lyrics.syncOffsetMs,
+                isLoading = lyrics.isLoading,
+                errorMessage = lyrics.errorMessage,
+              )
+            } else {
+              null
+            }
+          }.distinctUntilChanged().collect { snapshot ->
+            if (snapshot == null) {
+              releaseLyricsPublisher()
+            } else {
+              lyricsRepository.publishPlaybackLyrics(lyricsPublisher, snapshot)
+              lyricsPublisherActive = true
+            }
+          }
+        } finally {
+          releaseLyricsPublisher()
+        }
+      }
+    }
     // Clean up any stale ambient shader files left in cacheDir from previous abnormal exits
     appContext.cacheDir.listFiles { _, name -> name.startsWith("ambient_") && name.endsWith(".glsl") }
       ?.forEach { runCatching { it.delete() } }
@@ -2600,6 +2689,7 @@ fun restartFromBeginning() {
           lyricsTranslateJob?.cancel()
           lastLyricsLoadRequest = null
           lyricsStatePath = null
+          lyricsStateGeneration = 0L
           lyricsUiState.value = LyricsUiState()
           delay(1_000)
           syncLyricsWithPlayback()
@@ -2869,6 +2959,22 @@ fun restartFromBeginning() {
         }
     }
 
+    if (!hostedInBrowser) viewModelScope.launch {
+      combine(
+        ytdlPreferences.writeSubs.changes(),
+        ytdlPreferences.writeAutoSubs.changes(),
+        ytdlPreferences.subtitleLanguages.changes(),
+        subtitlesPreferences.preferredLanguages.changes(),
+      ) { _, _, _, _ -> YtdlpOptionSettings.fromPreferences(ytdlPreferences, subtitlesPreferences) }
+        .distinctUntilChanged()
+        .drop(1)
+        .collect {
+          if (_isMpvCoreReady.value && !MpvConfigOverridePolicy.isOwnedByMpvConf("ytdl-raw-options")) {
+            host?.reloadCurrentYtdlSubtitles()
+          }
+        }
+    }
+
     // Embedded settings do not leave/resume the Activity. Apply these preference changes to
     // the active core as they happen, preserving the current session on the initial emission.
     viewModelScope.launch(playbackStateDispatcher) {
@@ -2879,7 +2985,11 @@ fun restartFromBeginning() {
     viewModelScope.launch(playbackStateDispatcher) {
       audioPreferences.audioPassthrough.changes().distinctUntilChanged().drop(1).collect { passthrough ->
         // mpv reopens the audio decoder and falls back to PCM if the output rejects the format.
-        if (_isMpvCoreReady.value) PlaybackSession.setPropertyString("audio-spdif", passthrough.codecs)
+        // Set the output first, so that reopening uses AudioTrack while passthrough is on.
+        if (_isMpvCoreReady.value) {
+          PlaybackSession.setPropertyString("ao", audioPreferences.mpvAudioOutput())
+          PlaybackSession.setPropertyString("audio-spdif", passthrough.codecs)
+        }
       }
     }
     // FongMi's mpv reports that fallback. Say so once per setting, not on every file of a playlist.
@@ -2898,7 +3008,10 @@ fun restartFromBeginning() {
     }
     viewModelScope.launch(playbackStateDispatcher) {
       audioPreferences.audioOutput.changes().distinctUntilChanged().drop(1).collect { output ->
-        if (_isMpvCoreReady.value && !MpvConfigOverridePolicy.isOwnedByMpvConf("ao")) {
+        // Passthrough keeps AudioTrack; the choice applies once passthrough is off again.
+        if (_isMpvCoreReady.value && audioPreferences.mpvAudioOutput() == output.mpvValue &&
+          !MpvConfigOverridePolicy.isOwnedByMpvConf("ao")
+        ) {
           PlaybackSession.setPropertyString("ao", output.mpvValue)
           PlaybackSession.command("ao-reload")
         }
@@ -3692,6 +3805,7 @@ fun restartFromBeginning() {
     const val AUTO_CROP_MIN_VALID_SAMPLES = 3
     const val AUTO_CROP_THUMBNAIL_SIZE = 640
     const val AUTO_CROP_READY_TIMEOUT_MS = 15_000L
+    const val AUTO_CROP_RETRY_INTERVAL_MS = 10_000L
     const val AUTO_CROP_CACHE_CAPACITY = 20
     const val AUTO_CROP_FILTER_LABEL = "mpvrx_autocrop_detect"
     const val AUTO_CROP_DETECT_LIMIT = "24/255"
@@ -3801,6 +3915,26 @@ fun restartFromBeginning() {
 
   fun addAudio(uri: Uri) {
     viewModelScope.launch(Dispatchers.IO) {
+      addAudioSuspend(uri)
+    }
+  }
+
+  /**
+   * Adds an external audio track and records its URI for persistence, mirroring
+   * [addSubtitleSuspend]. With [forRestore] the track is loaded with mpv's "auto" flag —
+   * present but not force-selected — because the saved manual selection is applied right
+   * after the re-adds and must be the step that decides; a track mpv already loaded for
+   * this file (matched by its external filename) is not added twice.
+   */
+  suspend fun addAudioSuspend(
+    uri: Uri,
+    silent: Boolean = false,
+    forRestore: Boolean = false,
+  ) {
+    audioAddMutex.withLock {
+      syncExternalAudioScope()
+      val restoreGeneration = externalAudioGeneration
+      val uriString = uri.toString()
       runCatching {
         if (uri.scheme == "content") {
           try {
@@ -3818,23 +3952,47 @@ fun restartFromBeginning() {
 
         val path =
           uri.resolveUri(appContext)
-            ?: return@launch withContext(Dispatchers.Main) {
-              showToast("Failed to load audio file: Invalid URI")
+            ?: run {
+              if (!silent) {
+                withContext(Dispatchers.Main) {
+                  showToast("Failed to load audio file: Invalid URI")
+                }
+              }
+              return@withLock
             }
 
-        val title = getFileNameFromUri(uri)?.substringBeforeLast(".")?.ifBlank { null }
-
-        withContext(Dispatchers.Main) {
-          if (title != null) {
-            PlaybackSession.command("audio-add", path, "cached", title)
-          } else {
-            PlaybackSession.command("audio-add", path, "cached")
-          }
-          showToast("Audio track added")
+        if (forRestore && !PlaybackSession.isCurrentGeneration(restoreGeneration)) return@withLock
+        // Track the URI even when mpv already loaded the file, like addSubtitleSuspend.
+        if (!_externalAudioTracks.contains(uriString)) {
+          _externalAudioTracks.add(uriString)
         }
+
+        if (!forRestore && audioTracks.value.any { it.externalFilename == path }) {
+          android.util.Log.d("PlayerViewModel", "Audio already loaded by MPV, skipping audio-add: $path")
+          return@withLock
+        }
+
+        val title = getFileNameFromUri(uri)?.substringBeforeLast(".")?.ifBlank { null }
+        if (forRestore) {
+          val added = withContext(Dispatchers.IO) {
+            ExternalAudioDiscovery.addIfAbsent(path, restoreGeneration, title)
+          }
+          if (!added) return@withLock
+        } else {
+          withContext(Dispatchers.Main) {
+            if (title != null) {
+              PlaybackSession.command("audio-add", path, "cached", title)
+            } else {
+              PlaybackSession.command("audio-add", path, "cached")
+            }
+          }
+        }
+        if (!silent) withContext(Dispatchers.Main) { showToast("Audio track added") }
       }.onFailure { e ->
-        withContext(Dispatchers.Main) {
-          showToast("Failed to load audio: ${e.message}")
+        if (!silent) {
+          withContext(Dispatchers.Main) {
+            showToast("Failed to load audio: ${e.message}")
+          }
         }
         android.util.Log.e("PlayerViewModel", "Error adding audio", e)
       }
@@ -5981,6 +6139,7 @@ fun restartFromBeginning() {
               scheduleAutoCropAnalysis(force)
             } else if (PlaybackSession.isCurrentGeneration(expectedGeneration)) {
               _autoCropState.value = AutoCropState.ERROR
+              scheduleAutoCropRetry(expectedGeneration)
             }
           }
       }
@@ -6079,6 +6238,7 @@ fun restartFromBeginning() {
             Log.w(TAG, "Auto-crop could not inspect active video frames for generation=$generation")
             clearAutoCropProperty()
             _autoCropState.value = AutoCropState.ERROR
+            scheduleAutoCropRetry(generation)
             return@withContext
           }
           if (result == AutoCropAnalysisResult.NoBars) {
@@ -6355,7 +6515,22 @@ fun restartFromBeginning() {
     autoCropApplied = false
   }
 
+  private fun scheduleAutoCropRetry(generation: Long) {
+    autoCropRetryJob?.cancel()
+    autoCropRetryJob =
+      viewModelScope.launch {
+        delay(AUTO_CROP_RETRY_INTERVAL_MS)
+        autoCropRetryJob = null
+        if (PlaybackSession.isCurrentGeneration(generation) && playerPreferences.autoCropBlackBars.get()) {
+          Log.i(TAG, "Auto-crop retrying generation=$generation")
+          scheduleAutoCropAnalysis(force = true)
+        }
+      }
+  }
+
   private fun cancelAutoCropAnalysis() {
+    autoCropRetryJob?.cancel()
+    autoCropRetryJob = null
     autoCropJob?.cancel()
     autoCropJob = null
     autoCropReadinessJob?.cancel()
@@ -8694,6 +8869,7 @@ fun restartFromBeginning() {
   }
 
   override fun onCleared() {
+    releaseLyricsPublisher()
     if (hostedInBrowser) {
       // The core, its shaders, subtitle styling and Syncplay bindings belong to the playback owner.
       runCatching { metadataCache.evictAll() }

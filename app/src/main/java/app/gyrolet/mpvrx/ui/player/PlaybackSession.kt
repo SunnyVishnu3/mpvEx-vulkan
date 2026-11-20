@@ -27,7 +27,6 @@ import app.gyrolet.mpvrx.preferences.AudioChannels
 import app.gyrolet.mpvrx.preferences.AudioPreferences
 import app.gyrolet.mpvrx.preferences.DecoderPreferences
 import app.gyrolet.mpvrx.preferences.PlayerPreferences
-import app.gyrolet.mpvrx.preferences.SpatialAudioMode
 import app.gyrolet.mpvrx.preferences.MpvConfigControlledFeatures
 import app.gyrolet.mpvrx.preferences.MpvConfigOverridePolicy
 import app.gyrolet.mpvrx.utils.media.HttpUtils
@@ -57,7 +56,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
@@ -145,17 +143,12 @@ object PlaybackSession : MPVLib.EventObserver {
   private const val SPATIAL_AUDIO_FILTER =
     "@mpvrx-spatial:lavfi=[pan=stereo|c0=0.85*c0-0.15*c1|c1=0.85*c1-0.15*c0]"
   private var spatialAudioObserverStarted = false
-  private var hrtfSofaFile: File? = null
-  private var hrtfPreparationFailed = false
-  private var failedHrtfGeneration: Long? = null
   private var appliedSpatialFilter: String? = null
   private var selectedAutoEqProfile: AutoEqProfile? = null
   private var appliedAutoEqFilter: String? = null
   private var failedAutoEqGeneration: Long? = null
   private val _autoEqUnavailable = MutableStateFlow(false)
   internal val autoEqUnavailable: StateFlow<Boolean> = _autoEqUnavailable.asStateFlow()
-  private val _hrtfStatus = MutableStateFlow(HrtfStatus.Inactive)
-  internal val hrtfStatus: StateFlow<HrtfStatus> = _hrtfStatus.asStateFlow()
   private val nativeEvents = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
   private var nativeObserver: NativeEventObserver? = null
 
@@ -596,7 +589,6 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
         }
 
         applicationContext = context.applicationContext
-        failedHrtfGeneration = null
         appliedSpatialFilter = null
         appliedAutoEqFilter = null
         failedAutoEqGeneration = null
@@ -757,13 +749,21 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
               val activated = runCatching {
                 MPVLib.setPropertyString("vo", videoOutput)
                 MPVLib.setPropertyString("force-window", "yes")
-                // Read back the actual output, not just the requested option. Video selection
-                // must be the final step, after JNI's window and the new output are usable.
-                if (MPVLib.getPropertyString("current-vo") != videoOutput) return@withLock false
+                // Readiness is "Surface bound and wid applied", not "a video output object
+                // exists". mpv creates the output itself once a load or a video-track
+                // selection gives it something to configure. When the previous output was
+                // destroyed (video_out == null), no idle event creates one, and re-setting
+                // the same vo / force-window values is a no-op in mpv's option layer, so a
+                // current-vo readback gate could only pass after a load — while the load
+                // path waits for this flag. That circular wait was the 5 s reopen stall.
+                // Video selection stays the final step, after JNI's window is observable
+                // and the output is requested; the selection is what makes mpv build the
+                // output. current-vo is logged only as a diagnostic for that distinction.
                 rendererOutputReady = true
                 restoreSuspendedVideoTrackLocked()
                 applyDeferredVideoSelectionLocked()
-                Log.d(TAG, "Android renderer ready: generation=${_state.value.generation}, wid=$windowId")
+                Log.d(TAG, "Android renderer ready: generation=${_state.value.generation}, wid=$windowId, " +
+                  "current-vo=${MPVLib.getPropertyString("current-vo")}")
               }.onFailure {
                 rendererOutputReady = false
                 Log.e(TAG, "Could not activate video output after Surface attachment", it)
@@ -860,7 +860,14 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
         DolbyVisionDirect.attachOsdSurface(surface)
         MPVLib.setPropertyString("android-osd-surface-size", "${width}x$height")
         attachedOsdOwner = owner
-        setDolbyVisionOutputLocked("direct")
+        // Direct output makes FongMi's FFmpeg insist on a native Dolby Vision MediaCodec
+        // decoder and fail the whole video track when the device has none (for example
+        // HDR10-only phones playing profile 8.1 through MediaCodec embed end up with audio
+        // and no picture). Only request it when a DV decoder actually exists; "configured"
+        // keeps the embed output and lets the decoder fall back to the base layer.
+        setDolbyVisionOutputLocked(
+          if (DolbyVisionDirect.hasDolbyVisionDecoder) "direct" else "configured",
+        )
       }.onFailure { error ->
         Log.e(TAG, "Could not attach the subtitle overlay Surface", error)
         detachOsdSurfaceLocked()
@@ -1762,6 +1769,32 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
       true
     }
 
+  /** Restored/discovered audio is deduplicated and attached under the same native lock. */
+  internal fun addExternalAudioForGeneration(
+    expectedGeneration: Long,
+    path: String,
+    title: String?,
+    matchesExisting: (String) -> Boolean,
+  ): Boolean = withReadyCore(false) {
+    val current = _state.value
+    val loadedItem = loadedPlaybackItem ?: return@withReadyCore false
+    if (expectedGeneration <= 0L || loadedGeneration != expectedGeneration ||
+      current.generation != expectedGeneration || current.currentItem?.queueEntryId != loadedItem.queueEntryId ||
+      current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
+    ) return@withReadyCore false
+    for (index in 0 until (MPVLib.getPropertyInt("track-list/count") ?: 0)) {
+      if (MPVLib.getPropertyString("track-list/$index/type") != "audio") continue
+      val existing = MPVLib.getPropertyString("track-list/$index/external-filename") ?: continue
+      if (matchesExisting(existing)) return@withReadyCore true
+    }
+    if (title == null) {
+      MPVLib.command("audio-add", path, "auto")
+    } else {
+      MPVLib.command("audio-add", path, "auto", title)
+    }
+    true
+  }
+
   fun commandNode(vararg command: String): MPVNode? = withCore(null) { MPVLib.commandNode(*command) }
 
   /** 0 = Off, 1..6 = stats.lua pages, 7 = Console, 8 = mpv's keyboard-only page 0. */
@@ -2282,30 +2315,15 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     nativeEvents.launch {
       combine(
         audioPreferences.spatialAudio.changes(),
-        audioPreferences.spatialAudioMode.changes(),
         audioPreferences.audioChannels.changes(),
         combine(audioPreferences.autoEqProfile.changes(), audioPreferences.autoEqEnabled.changes()) { saved, active ->
           if (active) saved else ""
         },
         audioPreferences.equalizerEnabled.changes(),
-      ) { enabled, mode, _, savedAutoEq, _ -> Triple(enabled, mode, savedAutoEq) }
-        .collect { (enabled, mode, savedAutoEq) ->
+      ) { _, _, savedAutoEq, _ -> savedAutoEq }
+        .collect { savedAutoEq ->
           val profile = AutoEq.restore(savedAutoEq)
-          val sofa = if (enabled && mode == SpatialAudioMode.Hrtf) {
-            _hrtfStatus.value = HrtfStatus.Preparing
-            try {
-              applicationContext?.let { context -> withContext(Dispatchers.IO) { HrtfSofa.prepare(context) } }
-            } catch (cancellation: CancellationException) {
-              throw cancellation
-            } catch (error: Exception) {
-              Log.w(TAG, "Unable to prepare HRTF dataset", error)
-              null
-            }
-          } else null
           nativeLock.withLock {
-            hrtfSofaFile = sofa
-            hrtfPreparationFailed = enabled && mode == SpatialAudioMode.Hrtf && sofa == null
-            failedHrtfGeneration = null
             selectedAutoEqProfile = profile
             failedAutoEqGeneration = null
             appliedAutoEqFilter = null
@@ -2326,63 +2344,35 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
       current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
     ) return false
     val channels = MPVLib.getPropertyInt("audio-params/channel-count") ?: return false
-    when (audioPreferences.spatialAudioMode.get()) {
-      SpatialAudioMode.StereoWidening -> if (channels != 2) return false
-      SpatialAudioMode.Hrtf -> if (channels !in 2..8 || !current.currentItem.isDefinitelyAudioOnly() || current.currentItem.audiobook != null) return false
-    }
+    if (channels != 2) return false
     if (MPVLib.getPropertyString("audio-channels") == "mono") return false
     // Encoded passthrough must reach the receiver unchanged.
     return MPVLib.getPropertyString("audio-params/format")?.startsWith("spdif") != true &&
       MPVLib.getPropertyString("audio-out-params/format")?.startsWith("spdif") != true
   }
 
-  private fun desiredSpatialFilterLocked(): String? {
-    if (!shouldApplySpatialAudioLocked()) return null
-    return when (audioPreferences.spatialAudioMode.get()) {
-      SpatialAudioMode.StereoWidening -> SPATIAL_AUDIO_FILTER
-      SpatialAudioMode.Hrtf -> if (hrtfPreparationFailed || failedHrtfGeneration == _state.value.generation) null else hrtfSofaFile?.let(HrtfSofa::filter)
-    }
-  }
+  private fun desiredSpatialFilterLocked(): String? =
+    SPATIAL_AUDIO_FILTER.takeIf { shouldApplySpatialAudioLocked() }
 
   private fun applySpatialAudioLocked() {
     if (!nativeCoreReady || MpvConfigOverridePolicy.isOwnedByMpvConf("af")) return
     var changed = false
     runCatching {
       val desired = desiredSpatialFilterLocked()
-      val desiredLabel = desired?.substringBefore(':')?.removePrefix("@")
       val filters = MPVLib.getPropertyNode("af")?.toObject<List<JsonObject>>(Json).orEmpty()
-      for (label in listOf(SPATIAL_AUDIO_LABEL, HrtfSofa.FILTER_LABEL)) {
-        if (label != desiredLabel && filters.any { (it["label"] as? JsonPrimitive)?.content == label }) {
-          MPVLib.command("af", "remove", "@$label")
-        }
+      val present = filters.any { (it["label"] as? JsonPrimitive)?.content == SPATIAL_AUDIO_LABEL }
+      if (desired == null && present) {
+        MPVLib.command("af", "remove", "@$SPATIAL_AUDIO_LABEL")
       }
-      val present = filters.any { (it["label"] as? JsonPrimitive)?.content == desiredLabel }
       if (desired != null && (!present || appliedSpatialFilter != desired)) {
         MPVLib.command("af", "add", desired)
         changed = true
         val applied = MPVLib.getPropertyNode("af")?.toObject<List<JsonObject>>(Json).orEmpty()
-        check(applied.any { (it["label"] as? JsonPrimitive)?.content == desiredLabel })
+        check(applied.any { (it["label"] as? JsonPrimitive)?.content == SPATIAL_AUDIO_LABEL })
       }
       appliedSpatialFilter = desired
-      _hrtfStatus.value = when {
-        !audioPreferences.spatialAudio.get() || audioPreferences.spatialAudioMode.get() != SpatialAudioMode.Hrtf -> HrtfStatus.Inactive
-        hrtfPreparationFailed || failedHrtfGeneration == _state.value.generation -> HrtfStatus.Unavailable
-        desired != null -> HrtfStatus.Applied
-        shouldApplySpatialAudioLocked() && hrtfSofaFile == null -> HrtfStatus.Preparing
-        else -> HrtfStatus.Inactive
-      }
     }.onFailure { error ->
-      if (audioPreferences.spatialAudioMode.get() == SpatialAudioMode.Hrtf) {
-        failedHrtfGeneration = _state.value.generation
-        _hrtfStatus.value = HrtfStatus.Unavailable
-        appliedSpatialFilter = null
-        runCatching {
-          val filters = MPVLib.getPropertyNode("af")?.toObject<List<JsonObject>>(Json).orEmpty()
-          if (filters.any { (it["label"] as? JsonPrimitive)?.content == HrtfSofa.FILTER_LABEL }) {
-            MPVLib.command("af", "remove", "@${HrtfSofa.FILTER_LABEL}")
-          }
-        }
-      }
+      appliedSpatialFilter = null
       Log.w(TAG, "Unable to update spatial audio", error)
     }
     applyAutoEqLocked(moveToEnd = changed)
@@ -2675,8 +2665,9 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             // new file audio-only until a renderer exists; never reuse the outgoing file's id.
             if (!rendererOutputReady || !current.surfaceAttached) suspendVideoTrackLocked()
             // FILE_LOADED and native renderer activation can arrive in either order. JNI surface
-            // attachment alone is not readiness: selecting video before wid/vo are active can
-            // make MediaCodec drop the track. Also cover a Surface lost during an in-flight load.
+            // attachment alone is not readiness: selecting video before wid is applied and the
+            // output is requested can make MediaCodec drop the track. Also cover a Surface lost
+            // during an in-flight load.
             if (current.currentItem?.videoSelection() == PlaybackVideoSelection.IMMEDIATE &&
               suspendedVideoTrack == null
             ) {

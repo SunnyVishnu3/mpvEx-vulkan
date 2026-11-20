@@ -16,7 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
-import android.widget.Toast
+import app.gyrolet.mpvrx.ui.components.AppToast as Toast
 import android.app.Activity
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -689,7 +689,6 @@ open class MainActivity : AppCompatActivity() {
     val context = LocalContext.current
     val currentVersion =
       when {
-        BuildConfig.IS_EXPERIMENTAL_BUILD -> stringResource(R.string.update_experimental_build_format, BuildConfig.GIT_COUNT)
         BuildConfig.IS_PREVIEW_BUILD -> stringResource(R.string.update_beta_build_format, BuildConfig.GIT_COUNT)
         else -> BuildConfig.VERSION_NAME.substringBefore('-')
       }

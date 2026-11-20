@@ -30,7 +30,7 @@
 ## Showcase
 
 <div align="center">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/tanjiro-playback.jpg" width="100%" alt="Video playback in mpvRx">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/itsmpv.jpg" width="100%" alt="Video playback in mpvRx">
 </div>
 
 <div align="center">
@@ -44,7 +44,7 @@
 
 
 <div align="center">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/pip.png" width="32%" alt="mpvRx picture-in-picture mode">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/jellyfin.jpg" width="32%" alt="mpvRx picture-in-picture mode">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/music-player.jpg" width="32%" alt="mpvRx music player">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/about-screen.jpg" width="32%" alt="mpvRx About screen">
 </div>
@@ -389,7 +389,7 @@ For help, reproducible bug reports, or feature suggestions, start with the [supp
 ### Requirements
 
 - JDK 17
-- Android SDK with modern build tools installed
+- Android SDK Platform 37.2 with current command-line and build tools
 - Git
 
 ### Debug Build

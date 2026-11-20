@@ -1026,13 +1026,17 @@ class MPVView(
       // Let mpv resolve the common case during demuxer initialization. TrackSelector still applies
       // title-based commentary/description filtering after load when mpv's choice needs correction.
       add("alang" to audioPreferences.preferredLanguages.get().toMpvLanguageList())
+      // Together with sub-auto=no, these skip mpv's full-folder scan on every load.
+      // Companion audio uses exact filename checks; the app resolves artwork separately.
+      add("audio-file-auto" to "no")
+      add("cover-art-auto" to "no")
       add("audio-display" to "embedded-first")
       add("audio-delay" to (audioPreferences.defaultAudioDelay.get() / 1000.0).toString())
       add("audio-pitch-correction" to audioPreferences.audioPitchCorrection.get().toString())
       add("volume-max" to (audioPreferences.volumeBoostCap.get() + 100).toString())
       // Prevent automatic volume normalization when downmixing multi-channel audio
       add("audio-normalize-downmix" to "no")
-      audioPreferences.audioOutput.get().mpvValue.takeIf { it.isNotEmpty() }?.let { add("ao" to it) }
+      audioPreferences.mpvAudioOutput().takeIf { it.isNotEmpty() }?.let { add("ao" to it) }
       audioPreferences.audioPassthrough.get().codecs.takeIf { it.isNotEmpty() }?.let { add("audio-spdif" to it) }
     }
 

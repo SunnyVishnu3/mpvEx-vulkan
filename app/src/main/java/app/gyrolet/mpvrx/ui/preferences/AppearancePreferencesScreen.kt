@@ -55,7 +55,6 @@ import app.gyrolet.mpvrx.preferences.ThumbnailMode
 import app.gyrolet.mpvrx.preferences.ThumbnailQuality
 import app.gyrolet.mpvrx.preferences.TreeFlattenDepth
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.Screen
 import app.gyrolet.mpvrx.presentation.components.ConfirmDialog
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
@@ -90,7 +89,7 @@ import org.koin.compose.koinInject
 import kotlin.math.roundToInt
 
 @Serializable
-object AppearancePreferencesScreen : Screen {
+object AppearancePreferencesScreen : ScrollableSettingsScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
@@ -244,6 +243,7 @@ object AppearancePreferencesScreen : Screen {
           rememberSettingsSearchList(AppearancePreferencesScreen, MaterialTheme.colorScheme.primary)
         LazyColumn(
           state = settingsListState,
+          contentPadding = settingsContentPadding(),
           modifier =
             Modifier
               .fillMaxSize()
@@ -498,30 +498,7 @@ object AppearancePreferencesScreen : Screen {
 
           item {
             ExpressivePreferenceGroup {
-              val itemCount = 7
-              val unlimitedNameLines by preferences.unlimitedNameLines.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_unlimited_name_lines_title),
-                value = unlimitedNameLines,
-                onValueChange = { preferences.unlimitedNameLines.set(it) },
-                title = {
-                  Text(
-                    text = stringResource(id = R.string.pref_appearance_unlimited_name_lines_title),
-                  )
-                },
-                summary = {
-                  Text(
-                    text =
-                      stringResource(
-                        id = R.string.pref_appearance_unlimited_name_lines_summary,
-                      ),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                groupIndex = 0,
-                groupSize = itemCount,
-              )
-
+              val itemCount = 6
               val showUnplayedOldVideoLabel by preferences.showUnplayedOldVideoLabel.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_show_unplayed_old_video_label_title),
@@ -544,12 +521,12 @@ object AppearancePreferencesScreen : Screen {
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
-                groupIndex = 1,
+                groupIndex = 0,
                 groupSize = itemCount,
               )
 
               val unplayedOldVideoDays by preferences.unplayedOldVideoDays.collectAsState()
-              ExpressivePreferenceTile(index = 2, itemCount = itemCount) {
+              ExpressivePreferenceTile(index = 1, itemCount = itemCount) {
                 SliderPreference(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_unplayed_old_video_days_title),
                   value = unplayedOldVideoDays.toFloat(),
@@ -595,11 +572,11 @@ object AppearancePreferencesScreen : Screen {
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
-                groupIndex = 3,
+                groupIndex = 2,
                 groupSize = itemCount,
               )
 
-              ExpressivePreferenceTile(index = 4, itemCount = itemCount) {
+              ExpressivePreferenceTile(index = 3, itemCount = itemCount) {
                 ListPreference(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_tree_flatten_depth_title),
                   value = treeFlattenDepth,
@@ -640,7 +617,7 @@ object AppearancePreferencesScreen : Screen {
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
-                groupIndex = 5,
+                groupIndex = 4,
                 groupSize = itemCount,
               )
 
@@ -667,7 +644,7 @@ object AppearancePreferencesScreen : Screen {
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
-                groupIndex = 6,
+                groupIndex = 5,
                 groupSize = itemCount,
               )
             }

@@ -33,10 +33,8 @@ class AudioPreferences(
   private val videoBackgroundPlaybackLock = Any()
   /** Audio-player-only background playback; video retains [backgroundPlayback]. */
   val audioBackgroundPlayback = preferenceStore.getBoolean("audio_player_background_playback", true)
-  val miniPlayerTrackSwitching = preferenceStore.getBoolean("audio_mini_player_track_switching", false)
   val volumeNormalization = preferenceStore.getBoolean("audio_volume_normalization", false)
   val spatialAudio = preferenceStore.getBoolean("audio_spatial_audio", false)
-  val spatialAudioMode = preferenceStore.getEnum("audio_spatial_audio_mode", SpatialAudioMode.StereoWidening)
   val drcEnabled = preferenceStore.getBoolean("audio_drc_enabled", false)
   val audioOutput = preferenceStore.getEnum("audio_output", AudioOutput.Auto)
   val audioPassthrough = preferenceStore.getEnum("audio_passthrough", AudioPassthrough.Off)
@@ -65,6 +63,10 @@ class AudioPreferences(
   val audioAmbientMode = preferenceStore.getBoolean("audio_ambient_mode", true)
   val immersiveArtwork = preferenceStore.getBoolean("audio_immersive_artwork", false)
   val animatedAlbumArtwork = preferenceStore.getBoolean("audio_animated_album_artwork", false)
+  val animatedArtworkAppleMusic = preferenceStore.getBoolean("audio_animated_artwork_apple_music", true)
+  val animatedArtworkTidal = preferenceStore.getBoolean("audio_animated_artwork_tidal", true)
+  val tidalClientId = preferenceStore.getString("tidal_client_id", "")
+  val tidalClientSecret = preferenceStore.getString("tidal_client_secret", "")
   val audioWavySeekbar = preferenceStore.getBoolean("audio_wavy_seekbar", true)
   val enabledMusicTabs = preferenceStore.getStringSet(
     "enabled_music_tabs",
@@ -86,7 +88,9 @@ class AudioPreferences(
   val lyricsAutoTranslate = preferenceStore.getBoolean("lyrics_auto_translate", false)
   val lyricsTargetLanguage = preferenceStore.getString("lyrics_target_language", "en")
   val lyricsTranslationDisplayMode = preferenceStore.getEnum("lyrics_translation_display_mode", LyricsTranslationDisplayMode.DualLine)
-  val paxsenixApiKey = preferenceStore.getString("paxsenix_api_key", "")
+  val floatingLyricsEnabled = preferenceStore.getBoolean("floating_lyrics_enabled", false)
+  val floatingLyricsDockEnd = preferenceStore.getBoolean("floating_lyrics_dock_end", true)
+  val floatingLyricsY = preferenceStore.getInt("floating_lyrics_y", 350)
 
   fun getVideoBackgroundPlayback(mediaId: String?): Boolean =
     resolveVideoBackgroundPlayback(backgroundPlaybackBehavior.get(), backgroundPlayback.get(), videoBackgroundPlaybackIds.get(), mediaId)
@@ -121,6 +125,13 @@ class AudioPreferences(
   ): Boolean =
     if (behavior == BackgroundPlaybackBehavior.Remember) globalChoice else mediaId != null && mediaId in enabledVideos
 
+  /** mpv's ao list: AudioTrack while this app's passthrough setting is in effect. */
+  fun mpvAudioOutput(): String {
+    val passthrough =
+      if (MpvConfigOverridePolicy.isOwnedByMpvConf("audio-spdif")) AudioPassthrough.Off else audioPassthrough.get()
+    return passthrough.audioOutput(audioOutput.get())
+  }
+
   init {
     if (preferenceStore.getString("background_playback_behavior").get() == "ResetAfterVideo") {
       backgroundPlaybackBehavior.set(BackgroundPlaybackBehavior.PerVideo)
@@ -130,14 +141,6 @@ class AudioPreferences(
     if (legacyScreenLockPlayback.get()) backgroundPlayback.set(true)
     if (legacyScreenLockPlayback.isSet()) legacyScreenLockPlayback.delete()
   }
-}
-
-enum class SpatialAudioMode(
-  @StringRes val titleRes: Int,
-  @StringRes val summaryRes: Int,
-) {
-  StereoWidening(R.string.pref_audio_spatial_stereo, R.string.pref_audio_spatial_summary),
-  Hrtf(R.string.pref_audio_hrtf_title, R.string.pref_audio_hrtf_summary),
 }
 
 enum class BackgroundPlaybackBehavior(
@@ -197,6 +200,15 @@ enum class AudioPassthrough(
   DolbyDigital(R.string.pref_audio_passthrough_dolby, "ac3,eac3"),
   DolbyDigitalAndDts(R.string.pref_audio_passthrough_dolby_dts, "ac3,eac3,dts"),
   All(R.string.pref_audio_passthrough_all, "ac3,eac3,dts,dts-hd,truehd"),
+  ;
+
+  /**
+   * mpv's ao list while this passthrough mode is set. Only AudioTrack bitstreams: AAudio before
+   * Android 14 and OpenSL ES open a passthrough format as PCM, so mpv would decode instead of
+   * trying AudioTrack.
+   */
+  fun audioOutput(output: AudioOutput): String =
+    if (this == Off) output.mpvValue else AudioOutput.AudioTrack.mpvValue
 }
 
 enum class AudioChannels(

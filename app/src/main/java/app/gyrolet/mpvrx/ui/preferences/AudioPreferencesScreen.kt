@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,7 +31,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import app.gyrolet.mpvrx.presentation.components.AppTextField as TextField
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -46,9 +46,6 @@ import app.gyrolet.mpvrx.preferences.AudioOutput
 import app.gyrolet.mpvrx.preferences.AudioPassthrough
 import app.gyrolet.mpvrx.preferences.AudioPlayerOrientation
 import app.gyrolet.mpvrx.preferences.AudioPreferences
-import app.gyrolet.mpvrx.preferences.SpatialAudioMode
-import app.gyrolet.mpvrx.ui.player.HrtfStatus
-import app.gyrolet.mpvrx.ui.player.PlaybackSession
 import app.gyrolet.mpvrx.preferences.LyricsTranslationDisplayMode
 import app.gyrolet.mpvrx.preferences.MediaServerPreferences
 import app.gyrolet.mpvrx.preferences.MusicSourceProvider
@@ -58,7 +55,6 @@ import app.gyrolet.mpvrx.preferences.BrowserPreferences
 import app.gyrolet.mpvrx.preferences.MediaLibraryType
 import app.gyrolet.mpvrx.preferences.PlayerPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.Screen
 import app.gyrolet.mpvrx.ui.preferences.components.SwitchPreference
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.currentMpvConfigOverrideOptions
@@ -74,7 +70,7 @@ import androidx.compose.runtime.setValue
 import app.gyrolet.mpvrx.ui.browser.music.MusicTab
 
 @Serializable
-object AudioPreferencesScreen : Screen {
+object AudioPreferencesScreen : ScrollableSettingsScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
@@ -106,6 +102,7 @@ object AudioPreferencesScreen : Screen {
           rememberSettingsSearchList(AudioPreferencesScreen, MaterialTheme.colorScheme.primary)
         LazyColumn(
           state = settingsListState,
+          contentPadding = settingsContentPadding(),
           modifier =
             Modifier
               .fillMaxSize()
@@ -422,6 +419,110 @@ object AudioPreferencesScreen : Screen {
                   )
                 },
               )
+
+              PreferenceDivider()
+              val animatedArtworkAppleMusic by preferences.animatedArtworkAppleMusic.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_animated_artwork_apple_music_title),
+                value = animatedArtworkAppleMusic,
+                onValueChange = { preferences.animatedArtworkAppleMusic.set(it) },
+                enabled = animatedAlbumArtwork,
+                title = { Text(stringResource(R.string.pref_audio_animated_artwork_apple_music_title)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_audio_animated_artwork_apple_music_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+              val animatedArtworkTidal by preferences.animatedArtworkTidal.collectAsState()
+              val tidalClientId by preferences.tidalClientId.collectAsState()
+              val tidalClientSecret by preferences.tidalClientSecret.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_animated_artwork_tidal_title),
+                value = animatedArtworkTidal,
+                onValueChange = { preferences.animatedArtworkTidal.set(it) },
+                enabled = animatedAlbumArtwork,
+                title = { Text(stringResource(R.string.pref_audio_animated_artwork_tidal_title)) },
+                summary = {
+                  Text(
+                    stringResource(
+                      if (tidalClientId.isNotBlank() && tidalClientSecret.isNotBlank()) {
+                        R.string.pref_audio_animated_artwork_tidal_summary
+                      } else {
+                        R.string.pref_audio_animated_artwork_tidal_needs_credentials
+                      },
+                    ),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+              ExpressivePreferenceItem {
+                TextFieldPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_tidal_client_id),
+                  value = tidalClientId,
+                  onValueChange = { preferences.tidalClientId.set(it) },
+                  textToValue = { it.trim() },
+                  enabled = animatedAlbumArtwork && animatedArtworkTidal,
+                  title = { Text(stringResource(R.string.pref_tidal_client_id)) },
+                  summary = {
+                    Text(
+                      text = tidalClientId.ifBlank { stringResource(R.string.pref_tidal_credentials_not_set) },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  textField = { value, onValueChange, _ ->
+                    Column {
+                      Text(stringResource(R.string.pref_tidal_credentials_dialog_desc))
+                      TextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                      )
+                    }
+                  },
+                )
+              }
+
+              PreferenceDivider()
+              ExpressivePreferenceItem {
+                TextFieldPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_tidal_client_secret),
+                  value = tidalClientSecret,
+                  onValueChange = { preferences.tidalClientSecret.set(it) },
+                  textToValue = { it.trim() },
+                  enabled = animatedAlbumArtwork && animatedArtworkTidal,
+                  title = { Text(stringResource(R.string.pref_tidal_client_secret)) },
+                  summary = {
+                    Text(
+                      text = if (tidalClientSecret.isBlank()) {
+                        stringResource(R.string.pref_tidal_credentials_not_set)
+                      } else {
+                        stringResource(R.string.pref_tidal_client_secret_set)
+                      },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  textField = { value, onValueChange, _ ->
+                    Column {
+                      Text(stringResource(R.string.pref_tidal_credentials_dialog_desc))
+                      TextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                      )
+                    }
+                  },
+                )
+              }
+
             }
           }
 
@@ -523,31 +624,6 @@ object AudioPreferencesScreen : Screen {
 
               PreferenceDivider()
               val drcEnabled by preferences.drcEnabled.collectAsState()
-              if (spatialAudio) {
-                val spatialMode by preferences.spatialAudioMode.collectAsState()
-                ListPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_spatial_mode),
-                  value = spatialMode,
-                  onValueChange = { preferences.spatialAudioMode.set(it) },
-                  values = SpatialAudioMode.entries,
-                  enabled = "af" !in configOwnedOptions,
-                  valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
-                  title = { Text(stringResource(R.string.pref_audio_spatial_mode)) },
-                  summary = { Text(stringResource(spatialMode.summaryRes), color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                )
-                if (spatialMode == SpatialAudioMode.Hrtf) {
-                  val hrtfStatus by PlaybackSession.hrtfStatus.collectAsState()
-                  if (hrtfStatus == HrtfStatus.Unavailable) {
-                    Text(
-                      stringResource(R.string.pref_audio_hrtf_unavailable),
-                      color = MaterialTheme.colorScheme.error,
-                      style = MaterialTheme.typography.bodySmall,
-                      modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                  }
-                }
-                PreferenceDivider()
-              }
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_drc_title),
                 value = drcEnabled,
@@ -596,21 +672,6 @@ object AudioPreferencesScreen : Screen {
                 summary = {
                   Text(
                     stringResource(R.string.pref_audio_background_playback_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-              val miniPlayerTrackSwitching by preferences.miniPlayerTrackSwitching.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_mini_player_track_switching_title),
-                value = miniPlayerTrackSwitching,
-                onValueChange = preferences.miniPlayerTrackSwitching::set,
-                title = { Text(stringResource(R.string.pref_audio_mini_player_track_switching_title)) },
-                summary = {
-                  Text(
-                    stringResource(R.string.pref_audio_mini_player_track_switching_summary),
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
@@ -682,18 +743,28 @@ object AudioPreferencesScreen : Screen {
 
               PreferenceDivider()
               val audioOutput by preferences.audioOutput.collectAsState()
+              val audioPassthrough by preferences.audioPassthrough.collectAsState()
+              // Passthrough needs AudioTrack, so it overrides this choice while it's on.
+              val passthroughOwnsOutput = audioPassthrough != AudioPassthrough.Off &&
+                "audio-spdif" !in configOwnedOptions
               ExpressivePreferenceItem {
               ListPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_output_title),
                 value = audioOutput,
                 onValueChange = { preferences.audioOutput.set(it) },
                 values = AudioOutput.entries,
-                enabled = "ao" !in configOwnedOptions,
+                enabled = "ao" !in configOwnedOptions && !passthroughOwnsOutput,
                 valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
                 title = { Text(stringResource(R.string.pref_audio_output_title)) },
                 summary = {
                   Text(
-                    text = stringResource(audioOutput.titleRes),
+                    text = stringResource(
+                      if (passthroughOwnsOutput && "ao" !in configOwnedOptions) {
+                        R.string.pref_audio_output_passthrough
+                      } else {
+                        audioOutput.titleRes
+                      },
+                    ),
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
@@ -701,7 +772,6 @@ object AudioPreferencesScreen : Screen {
               }
 
               PreferenceDivider()
-              val audioPassthrough by preferences.audioPassthrough.collectAsState()
               ExpressivePreferenceItem {
               ListPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_passthrough_title),
@@ -753,98 +823,64 @@ object AudioPreferencesScreen : Screen {
                 },
               )
 
-            }
-          }
+              DevicePreference(R.string.pref_floating_lyrics_title) {
+                PreferenceDivider()
+                FloatingLyricsPreference(preferences)
+              }
 
-          if (!app.gyrolet.mpvrx.BuildConfig.IS_PLAY_STORE_BUILD) {
-            item {
-              PreferenceSectionHeader(
-                position = PreferenceSectionPosition.Middle,
-                title = stringResource(R.string.pref_lyrics_translation_category),
-              )
-            }
-            item {
-              PreferenceCard {
+              if (!app.gyrolet.mpvrx.BuildConfig.IS_PLAY_STORE_BUILD) {
+                PreferenceDivider()
                 val lyricsAutoTranslate by preferences.lyricsAutoTranslate.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_auto_translate),
-                value = lyricsAutoTranslate,
-                onValueChange = { preferences.lyricsAutoTranslate.set(it) },
-                title = { Text(stringResource(R.string.pref_lyrics_auto_translate)) },
-                summary = {
-                  Text(
-                    stringResource(R.string.pref_lyrics_auto_translate_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-              val lyricsTargetLanguage by preferences.lyricsTargetLanguage.collectAsState()
-              ExpressivePreferenceItem {
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_target_language),
-                value = lyricsTargetLanguage,
-                onValueChange = { preferences.lyricsTargetLanguage.set(it) },
-                values = LyricsLanguageOptions.ALL_LANGUAGES.map { it.code },
-                valueToText = { AnnotatedString(LyricsLanguageOptions.getDisplayName(it)) },
-                title = { Text(stringResource(R.string.pref_lyrics_target_language)) },
-                summary = {
-                  Text(
-                    text = LyricsLanguageOptions.getDisplayName(lyricsTargetLanguage),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-              }
-
-              PreferenceDivider()
-              val lyricsDisplayMode by preferences.lyricsTranslationDisplayMode.collectAsState()
-              ExpressivePreferenceItem {
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_display_mode),
-                value = lyricsDisplayMode,
-                onValueChange = { preferences.lyricsTranslationDisplayMode.set(it) },
-                values = LyricsTranslationDisplayMode.entries,
-                valueToText = { AnnotatedString(resources.getString(it.title)) },
-                title = { Text(stringResource(R.string.pref_lyrics_display_mode)) },
-                summary = {
-                  Text(
-                    text = stringResource(lyricsDisplayMode.title),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-              }
-
-              PreferenceDivider()
-              val paxsenixApiKey by preferences.paxsenixApiKey.collectAsState()
-              ExpressivePreferenceItem {
-              TextFieldPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_paxsenix_api_key),
-                value = paxsenixApiKey,
-                onValueChange = { preferences.paxsenixApiKey.set(it) },
-                textToValue = { it.trim() },
-                title = { Text(stringResource(R.string.pref_paxsenix_api_key)) },
-                summary = {
-                  Text(
-                    text = paxsenixApiKey.ifBlank { stringResource(R.string.pref_paxsenix_api_key_summary) },
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                textField = { value, onValueChange, _ ->
-                  Column {
-                    Text(stringResource(R.string.pref_paxsenix_api_key_dialog_desc))
-                    TextField(
-                      value = value,
-                      onValueChange = onValueChange,
-                      modifier = Modifier.fillMaxWidth(),
-                      singleLine = true,
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_auto_translate),
+                  value = lyricsAutoTranslate,
+                  onValueChange = { preferences.lyricsAutoTranslate.set(it) },
+                  title = { Text(stringResource(R.string.pref_lyrics_auto_translate)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_lyrics_auto_translate_summary),
+                      color = MaterialTheme.colorScheme.outline,
                     )
-                  }
-                },
-              )
-              }
+                  },
+                )
+
+                PreferenceDivider()
+                val lyricsTargetLanguage by preferences.lyricsTargetLanguage.collectAsState()
+                ExpressivePreferenceItem {
+                  ListPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_target_language),
+                    value = lyricsTargetLanguage,
+                    onValueChange = { preferences.lyricsTargetLanguage.set(it) },
+                    values = LyricsLanguageOptions.ALL_LANGUAGES.map { it.code },
+                    valueToText = { AnnotatedString(LyricsLanguageOptions.getDisplayName(it)) },
+                    title = { Text(stringResource(R.string.pref_lyrics_target_language)) },
+                    summary = {
+                      Text(
+                        text = LyricsLanguageOptions.getDisplayName(lyricsTargetLanguage),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                }
+
+                PreferenceDivider()
+                val lyricsDisplayMode by preferences.lyricsTranslationDisplayMode.collectAsState()
+                ExpressivePreferenceItem {
+                  ListPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_display_mode),
+                    value = lyricsDisplayMode,
+                    onValueChange = { preferences.lyricsTranslationDisplayMode.set(it) },
+                    values = LyricsTranslationDisplayMode.entries,
+                    valueToText = { AnnotatedString(resources.getString(it.title)) },
+                    title = { Text(stringResource(R.string.pref_lyrics_display_mode)) },
+                    summary = {
+                      Text(
+                        text = stringResource(lyricsDisplayMode.title),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                }
               }
             }
           }

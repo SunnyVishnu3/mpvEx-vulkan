@@ -57,6 +57,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -203,6 +204,7 @@ import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.AnimatedIcon
 import app.gyrolet.mpvrx.ui.theme.AppMotion
+import app.gyrolet.mpvrx.ui.theme.DarkMode
 import app.gyrolet.mpvrx.ui.theme.appPressFeedback
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.Panels
@@ -244,6 +246,7 @@ private data class AudioPresentationMetadata(
   val artwork: Bitmap?,
   val artist: String?,
   val motionArtwork: ByteArray? = null,
+  val folderMotionArtworkUri: String? = null,
 )
 
 /**
@@ -298,8 +301,19 @@ private object AudioPresentationMetadataCache {
       synchronized(cache) { cache.get(key) }?.let { return@withContext it }
 
       // An old native retriever may still be unwinding; Android artwork must not wait for it.
-      if (isLocalArtworkSource(pathOrUri) && generator != app.gyrolet.mpvrx.preferences.ThumbnailGenerator.Native) {
-        return@withContext AudioPresentationMetadata(artwork = repository.getArtwork(pathOrUri), artist = null)
+      val localFolderMotion = app.gyrolet.mpvrx.domain.thumbnail.EmbeddedArtworkCandidates
+        .audioFolderMotionPath(pathOrUri)
+      if (
+        isLocalArtworkSource(pathOrUri) &&
+        generator != app.gyrolet.mpvrx.preferences.ThumbnailGenerator.Native &&
+        generator != app.gyrolet.mpvrx.preferences.ThumbnailGenerator.MediaStore &&
+        !pathOrUri.startsWith("content://", ignoreCase = true) &&
+        localFolderMotion == null
+      ) {
+        return@withContext AudioPresentationMetadata(
+          artwork = repository.getArtwork(pathOrUri),
+          artist = null,
+        )
       }
       loadMutex.withLock {
         synchronized(cache) { cache.get(key) }?.let { return@withLock it }
@@ -337,9 +351,21 @@ private object AudioPresentationMetadataCache {
               }
             }
 
-            val pictureBytes = if (explicitArtwork == null) retriever?.embeddedPicture else null
+            // Priority: embedded artwork, folder cover.jpg, then animated folder cover.mp4.
+            val pictureBytes = retriever?.embeddedPicture
+            val embeddedArtwork = retriever?.let {
+              EmbeddedArtworkResolver.decodeRetrieverArtwork(it, pictureBytes)
+            }
+            val sidecarArtwork = if (embeddedArtwork == null) {
+              EmbeddedArtworkResolver.decodeAudioSidecar(cleanPath ?: pathOrUri)
+            } else null
+            // Keep a still image underneath while a selected motion cover buffers.
+            val folderMotion = if (embeddedArtwork == null && sidecarArtwork == null) {
+              app.gyrolet.mpvrx.domain.thumbnail.EmbeddedArtworkCandidates
+                .audioFolderMotionPath(cleanPath ?: pathOrUri)
+            } else null
             AudioPresentationMetadata(
-              artwork = explicitArtwork ?: retriever?.let { EmbeddedArtworkResolver.decodeEmbeddedArtwork(cleanPath ?: pathOrUri, it, pictureBytes) },
+              artwork = embeddedArtwork ?: sidecarArtwork ?: explicitArtwork,
               artist = retriever?.let {
                 it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
                   ?: it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
@@ -347,12 +373,20 @@ private object AudioPresentationMetadataCache {
                   ?: it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER)
               },
               motionArtwork = EmbeddedMotionArtwork.animatedBytes(pictureBytes),
+              folderMotionArtworkUri = folderMotion,
             )
           } catch (_: Exception) {
             val fallbackArtwork = explicitArtwork ?: if (cleanPath != null && !isNetworkStream) {
               EmbeddedArtworkResolver.decodeSidecar(cleanPath)
             } else null
-            AudioPresentationMetadata(artwork = fallbackArtwork, artist = null)
+            AudioPresentationMetadata(
+              artwork = fallbackArtwork,
+              artist = null,
+              folderMotionArtworkUri = if (fallbackArtwork == null) {
+                localFolderMotion
+                  ?: app.gyrolet.mpvrx.domain.thumbnail.EmbeddedArtworkCandidates.audioFolderMotionPath(cleanPath ?: pathOrUri)
+              } else null,
+            )
           } finally {
             runCatching { retriever?.release() }
           }
@@ -660,8 +694,10 @@ private fun CoverArtCardImage(
   artworkUrl: String? = null,
   contentScale: ContentScale = ContentScale.Crop,
   motionArtwork: ByteArray? = null,
+  localMotionArtworkUri: String? = null,
   isPlaying: Boolean = false,
   remoteMotionQuery: MotionArtworkQuery? = null,
+  modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
   val client = org.koin.compose.koinInject<okhttp3.OkHttpClient>()
@@ -688,22 +724,15 @@ private fun CoverArtCardImage(
   val imageBitmap = remember(finalBitmap) { finalBitmap?.asImageBitmap() }
   val animatedDrawable = rememberMotionArtworkDrawable(motionArtwork)
 
-  Box(Modifier.fillMaxSize()) {
-    if (animatedDrawable != null) {
-      MotionArtworkImage(
-        drawable = animatedDrawable,
-        isPlaying = isPlaying,
-        fit = contentScale == ContentScale.Fit,
-        modifier = Modifier.fillMaxSize(),
-      )
-    } else if (imageBitmap != null) {
+  Box(modifier.fillMaxSize()) {
+    if (imageBitmap != null) {
       Image(
         bitmap = imageBitmap,
         contentDescription = null,
         contentScale = contentScale,
         modifier = Modifier.fillMaxSize(),
       )
-    } else {
+    } else if (animatedDrawable == null && localMotionArtworkUri == null) {
       Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
@@ -716,6 +745,22 @@ private fun CoverArtCardImage(
         )
       }
     }
+    // Motion layers sit above the still cover; until the first decoded frame, the
+    // embedded/folder artwork underneath remains visible.
+    if (animatedDrawable != null) {
+      MotionArtworkImage(
+        drawable = animatedDrawable,
+        isPlaying = isPlaying,
+        fit = contentScale == ContentScale.Fit,
+        modifier = Modifier.fillMaxSize(),
+      )
+    } else if (localMotionArtworkUri != null) {
+      LocalFolderMotionArtworkVideo(
+        uri = localMotionArtworkUri,
+        isPlaying = isPlaying,
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
     if (remoteMotionQuery != null && animatedDrawable == null) {
       RemoteMotionArtwork(
         query = remoteMotionQuery,
@@ -726,15 +771,31 @@ private fun CoverArtCardImage(
   }
 }
 
+private fun Modifier.artworkHeaderVignette(surfaceColor: Color, height: Dp): Modifier =
+  drawWithCache {
+    val shade = Brush.verticalGradient(
+      0f to surfaceColor.copy(alpha = 0.26f),
+      0.25f to surfaceColor.copy(alpha = 0.22f),
+      0.5f to surfaceColor.copy(alpha = 0.13f),
+      0.75f to surfaceColor.copy(alpha = 0.04f),
+      1f to surfaceColor.copy(alpha = 0f),
+      endY = height.toPx().coerceAtMost(size.height),
+    )
+    onDrawWithContent {
+      drawContent()
+      drawRect(shade)
+    }
+  }
+
 @Composable
 private fun ImmersiveArtworkBackground(
   bitmap: Bitmap?,
   artworkUrl: String?,
   motionArtwork: ByteArray?,
+  localMotionArtworkUri: String?,
   remoteMotionQuery: MotionArtworkQuery?,
   isPlaying: Boolean,
-  surfaceColor: Color,
-  headerFadeHeight: androidx.compose.ui.unit.Dp,
+  landscape: Boolean,
   swipeOffset: androidx.compose.runtime.State<Float>,
   previousBitmap: Bitmap?,
   previousArtworkUrl: String?,
@@ -754,17 +815,29 @@ private fun ImmersiveArtworkBackground(
     }
   }
   BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-    val artworkHeight = minOf(maxHeight * 0.64f, maxWidth * 1.7f)
+    val artworkHeight = if (landscape) maxHeight else minOf(maxHeight * 0.64f, maxWidth * 1.7f)
     val viewportWidth = constraints.maxWidth.toFloat()
     Box(
       Modifier.fillMaxWidth().height(artworkHeight)
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithCache {
-          val artworkMask = Brush.verticalGradient(
-            0f to Color.White,
-            0.48f to Color.White,
-            1f to Color.Transparent,
-          )
+          val artworkMask = if (landscape) {
+            val rtl = layoutDirection == LayoutDirection.Rtl
+            Brush.horizontalGradient(
+              0f to Color.White,
+              0.22f to Color.White,
+              0.50f to Color.White.copy(alpha = 0.12f),
+              1f to Color.Transparent,
+              startX = if (rtl) size.width else 0f,
+              endX = if (rtl) 0f else size.width,
+            )
+          } else {
+            Brush.verticalGradient(
+              0f to Color.White,
+              0.48f to Color.White,
+              1f to Color.Transparent,
+            )
+          }
           onDrawWithContent {
             drawContent()
             drawRect(artworkMask, blendMode = BlendMode.DstIn)
@@ -801,23 +874,11 @@ private fun ImmersiveArtworkBackground(
           bitmap = bitmap,
           artworkUrl = artworkUrl,
           motionArtwork = motionArtwork.takeUnless { reducedMotion },
+          localMotionArtworkUri = localMotionArtworkUri.takeUnless { reducedMotion },
           remoteMotionQuery = remoteMotionQuery.takeUnless { reducedMotion },
           isPlaying = isPlaying && !reducedMotion,
         )
       }
-      Box(
-        Modifier.fillMaxSize().drawWithCache {
-          val headerScrim = Brush.verticalGradient(
-            0f to surfaceColor.copy(alpha = 0.82f),
-            0.60f to surfaceColor.copy(alpha = 0.76f),
-            1f to Color.Transparent,
-            endY = headerFadeHeight.toPx(),
-          )
-          onDrawBehind {
-            drawRect(headerScrim)
-          }
-        },
-      )
     }
   }
 }
@@ -1363,9 +1424,20 @@ fun AudioPlayerControls(
     if (flushInPlaceLyrics) Modifier.padding(start = 16.dp, top = 6.dp, end = 16.dp) else Modifier
   // Visibility-independent insets keep the layout still while bars re-dispatch on resume.
   val stableInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
-  val showImmersiveArtwork = !isTablet && immersiveArtworkEnabled && isPortrait && !showVisualizer && !showInPlaceLyrics &&
+  val showImmersiveArtwork = !isTablet && immersiveArtworkEnabled && !showVisualizer && !showInPlaceLyrics &&
     (albumArtBitmap != null || !currentArtworkUri.isNullOrBlank() ||
-      currentAudioPresentation?.motionArtwork != null || motionQuery != null)
+      currentAudioPresentation?.motionArtwork != null ||
+      currentAudioPresentation?.folderMotionArtworkUri != null || motionQuery != null)
+  // PlayerActivity uses light status-bar icons; the in-app player follows the app's bar style.
+  val useLightImmersiveHeaderContent =
+    if (showImmersiveArtwork && inAppSheet != null) {
+      val darkMode by appearancePreferences.darkMode.collectAsState()
+      val systemDark = isSystemInDarkTheme()
+      darkMode == DarkMode.Dark || (darkMode == DarkMode.System && systemDark)
+    } else {
+      true
+    }
+  val immersiveHeaderContentColor = if (useLightImmersiveHeaderContent) Color.White else Color.Black
   val immersiveSurface by animateColorAsState(
     targetValue = if (showImmersiveArtwork) {
       Color(ColorUtils.blendARGB(colorScheme.surface.toArgb(), artworkPalette.primary, 0.10f))
@@ -1382,7 +1454,7 @@ fun AudioPlayerControls(
   }
   val animatableOffsetX = remember { Animatable(0f) }
   val haptic = rememberAppHaptics()
-  LaunchedEffect(queueState.currentItem?.queueEntryId, showImmersiveArtwork) {
+  LaunchedEffect(queueState.currentItem?.queueEntryId, showImmersiveArtwork, isPortrait) {
     animatableOffsetX.snapTo(0f)
   }
   val nextItem = remember(queueState) { PlaybackQueueReducer.peekNext(queueState) }
@@ -1427,10 +1499,10 @@ fun AudioPlayerControls(
         bitmap = activeCoverOverride ?: albumArtBitmap,
         artworkUrl = currentArtworkUri?.takeUnless { isLocalArtworkSource(currentMediaSource) },
         motionArtwork = currentAudioPresentation?.motionArtwork?.takeIf { activeCoverOverride == null },
+        localMotionArtworkUri = currentAudioPresentation?.folderMotionArtworkUri?.takeIf { activeCoverOverride == null },
         remoteMotionQuery = motionQuery?.takeIf { activeCoverOverride == null },
         isPlaying = isPlaying,
-        surfaceColor = immersiveSurface,
-        headerFadeHeight = with(LocalDensity.current) { stableInsets.getTop(this).toDp() } + 96.dp,
+        landscape = !isPortrait,
         swipeOffset = animatableOffsetX.asState(),
         previousBitmap = swipePrevCoverBitmap,
         previousArtworkUrl = prevItem?.artworkUri?.takeIf {
@@ -1442,6 +1514,28 @@ fun AudioPlayerControls(
         },
         hasPrevious = prevItem != null,
         hasNext = nextItem != null,
+      )
+    }
+    if (showImmersiveArtwork) {
+      val topInset = with(LocalDensity.current) { stableInsets.getTop(this).toDp() }
+      val protectedHeight = topInset + 54.dp
+      val vignetteHeight = protectedHeight + if (isPortrait) 112.dp else 72.dp
+      val fadeStart = protectedHeight / vignetteHeight
+      val shadeColor = if (useLightImmersiveHeaderContent) Color.Black else Color.White
+      val vignette = remember(shadeColor, fadeStart) {
+        Brush.verticalGradient(
+          0f to shadeColor.copy(alpha = 0.78f),
+          fadeStart to shadeColor.copy(alpha = 0.68f),
+          (fadeStart + (1f - fadeStart) * 0.5f) to shadeColor.copy(alpha = 0.24f),
+          1f to shadeColor.copy(alpha = 0f),
+        )
+      }
+      Box(Modifier.fillMaxWidth().height(vignetteHeight).background(vignette))
+    } else if (!showVisualizer && !showInPlaceLyrics) {
+      val headerFadeHeight = with(LocalDensity.current) { stableInsets.getTop(this).toDp() } + 144.dp
+      Box(
+        Modifier.fillMaxWidth().height(headerFadeHeight)
+          .artworkHeaderVignette(immersiveSurface, headerFadeHeight),
       )
     }
     BoxWithConstraints(
@@ -1517,7 +1611,7 @@ fun AudioPlayerControls(
             Icon(
               imageVector = if (showInPlaceLyrics || isLyricsFullscreen) Icons.RoundedFilled.ArrowBack else Icons.RoundedFilled.ExpandMore,
               contentDescription = stringResource(if (showInPlaceLyrics || isLyricsFullscreen) R.string.back else R.string.ui_close),
-              tint = MaterialTheme.colorScheme.onSurface,
+              tint = if (showImmersiveArtwork) immersiveHeaderContentColor else MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.size(if (showInPlaceLyrics || isLyricsFullscreen) 28.dp else 32.dp),
             )
           }
@@ -1527,7 +1621,12 @@ fun AudioPlayerControls(
               "${audioFormatInfo.codecLabel} · $qualityLabel"
             } else stringResource(R.string.ui_now_playing),
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color =
+              if (showImmersiveArtwork) {
+                immersiveHeaderContentColor.copy(alpha = 0.92f)
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              },
             letterSpacing = 2.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1543,7 +1642,7 @@ fun AudioPlayerControls(
               Icon(
                 imageVector = Icons.RoundedFilled.Info,
                 contentDescription = stringResource(R.string.player_sheets_more_title),
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = if (showImmersiveArtwork) immersiveHeaderContentColor else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(28.dp),
               )
             }
@@ -1647,14 +1746,14 @@ fun AudioPlayerControls(
                 modifier = Modifier
                   .fillMaxHeight()
                   .fillMaxWidth(if (isTablet) (if (isTabletPortrait) 0.92f else 0.88f) else if (isPortrait) 0.88f else 1f)
-                  .pointerInput(viewModel, queueState, showVisualizer, stride, showImmersiveArtwork, isAudiobook) {
+                  .pointerInput(viewModel, queueState, showVisualizer, stride, showImmersiveArtwork, isAudiobook, isPortrait, containerWidthPx) {
                     if (showVisualizer || isAudiobook || swipeWidth <= 0f) return@pointerInput
                     detectHorizontalDragGestures(
                       onDragStart = {
                         coroutineScope.launch { animatableOffsetX.stop() }
                       },
                       onDragEnd = {
-                        val threshold = swipeWidth * 0.25f
+                        val threshold = (if (showImmersiveArtwork && !isPortrait) containerWidthPx else swipeWidth) * 0.25f
                         val dragVal = animatableOffsetX.value
                         coroutineScope.launch {
                           if (dragVal < -threshold && nextItem != null) {
@@ -1729,6 +1828,7 @@ fun AudioPlayerControls(
                         it.isNotBlank() && !isLocalArtworkSource(prevItem.originalUri)
                       },
                       contentScale = if (isAudiobook) ContentScale.Fit else ContentScale.Crop,
+                      modifier = Modifier.artworkHeaderVignette(immersiveSurface, 120.dp),
                     )
                   }
                 }
@@ -1749,6 +1849,7 @@ fun AudioPlayerControls(
                         it.isNotBlank() && !isLocalArtworkSource(nextItem.originalUri)
                       },
                       contentScale = if (isAudiobook) ContentScale.Fit else ContentScale.Crop,
+                      modifier = Modifier.artworkHeaderVignette(immersiveSurface, 120.dp),
                     )
                   }
                 }
@@ -1768,10 +1869,12 @@ fun AudioPlayerControls(
                       artworkUrl = currentArtworkUri?.takeUnless { isLocalArtworkSource(currentMediaSource) },
                       contentScale = if (isAudiobook) ContentScale.Fit else ContentScale.Crop,
                       motionArtwork = currentAudioPresentation?.motionArtwork?.takeIf { activeCoverOverride == null },
+                      localMotionArtworkUri = currentAudioPresentation?.folderMotionArtworkUri?.takeIf { activeCoverOverride == null },
                       isPlaying = isPlaying,
                       remoteMotionQuery = motionQuery?.takeIf {
                         activeCoverOverride == null && !showVisualizer && !showInPlaceLyrics
                       },
+                      modifier = Modifier.artworkHeaderVignette(immersiveSurface, 120.dp),
                     )
 
                     if (isAudioOnly && !isAudiobook && activeCoverOverride == null) {
@@ -2477,9 +2580,22 @@ fun AudioPlayerControls(
             else -> 60.dp
           }
         val sideIconSize = if (isCompactLandscape || isAudiobook) 24.dp else 28.dp
+        val controlSpacing = if (isCompactLandscape || isAudiobook) 10.dp else 18.dp
+        val controlPadding = if (isPortrait || isTablet) 8.dp else 0.dp
+        val halfWidth = !isPortrait && !isAudiobook
         Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = if (isPortrait || isTablet) 8.dp else 0.dp),
-          horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape || isAudiobook) 10.dp else 18.dp),
+          modifier = Modifier
+            .then(
+              // Preserve usable touch targets when a narrow pane cannot fit the half-width row.
+              if (halfWidth) {
+                Modifier.widthIn(min = maxOf(sideSize, 48.dp) * 2 + 48.dp + controlSpacing * 2 + controlPadding * 2)
+              } else {
+                Modifier
+              },
+            )
+            .fillMaxWidth(if (halfWidth) 0.5f else 1f)
+            .padding(horizontal = controlPadding),
+          horizontalArrangement = Arrangement.spacedBy(controlSpacing),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           ExpressiveTransportSideButton(
