@@ -617,6 +617,7 @@ class MPVView(
   private fun postInitOptions() {
     // Also disable a stock copy enabled by mpv.conf. Only the managed renderer owns stats.
     PlaybackSession.setIntegrationOptionString("load-stats-overlay", "no")
+    PlaybackSession.updateStatisticsLanguage(context)
     PlaybackSession.command("load-script", awaitInitInputs().statisticsScriptPath)
     // Native initialization can run off the main thread. Start with a safe baseline and let the
     // Activity's WindowInsets listener apply the real cutout margins when the view is attached.
@@ -1002,6 +1003,7 @@ class MPVView(
       add("sub-border-size" to subtitlesPreferences.borderSize.get().toString())
       add("sub-border-style" to subtitlesPreferences.borderStyle.get().value)
       add("sub-shadow-offset" to subtitlesPreferences.shadowOffset.get().toString())
+      add("sub-back-radius" to subtitlesPreferences.backgroundRadius.get().toString())
       add("sub-scale" to subtitlesPreferences.subScale.get().toString())
       add("sub-pos" to clampSubtitlePosition(subtitlesPreferences.subPos.get()).toString())
       addAll(windowOptions)

@@ -202,6 +202,8 @@
   <string name="pref_clear_thumbnail_cache_title">Очистити кеш мініатюр</string>
   <string name="pref_clear_thumbnail_cache_summary">Видалити всі збережені мініатюри відео</string>
   <string name="pref_layout_title">Макет плеєра</string>
+  <string name="pref_layout_media_format_badges_title">Позначки медіаформатів</string>
+  <string name="pref_layout_media_format_badges_summary">Показувати роздільність, кодеки, HDR і відомості про звук під назвою відео.</string>
   <string name="pref_layout_summary">Налаштувати розташування кнопок плеєра</string>
   <string name="pref_layout_reset_default">Скинути за замовчуванням</string>
   <string name="pref_layout_top_right_controls">Верхні праві кнопки</string>
@@ -221,6 +223,9 @@
   <string name="pref_player_orientation_reverse_landscape">Зворотна альбомна</string>
   <string name="pref_player_orientation_sensor_landscape">Альбомна за датчиком</string>
   <string name="pref_player_save_position_on_quit">Зберігати позицію під час виходу</string>
+  <string name="pref_player_watched_threshold_title">Поріг перегляду</string>
+  <string name="pref_player_watched_threshold_summary">Позначати відео як переглянуте, коли відтворено %d%%</string>
+  <string name="pref_player_watched_threshold_summary_never">Ніколи не позначати автоматично як переглянуте</string>
   <string name="pref_player_resume_playback_title">Відновлення відтворення</string>
   <string name="pref_player_resume_mode_always">Завжди відновлювати</string>
   <string name="pref_player_resume_mode_always_summary">Автоматично продовжувати з останньої збереженої позиції</string>
@@ -963,26 +968,6 @@
   <string name="player_move_subtitles_hint">Проведіть вгору/вниз для переміщення субтитрів</string>
   <string name="player_next_dialog">Наступна репліка</string>
   <string name="player_previous_dialog">Попередня репліка</string>
-  <string name="diagnostics_playback_decoder_header">ВІДТВОРЕННЯ ТА ДЕКОДЕР</string>
-  <string name="diagnostics_power_thermals_header">ЖИВЛЕННЯ ТА ТЕМПЕРАТУРА</string>
-  <string name="diagnostics_session_header">СЕАНС</string>
-  <string name="diagnostics_session_battery_used">Витрата батареї за сеанс (чиста)</string>
-  <string name="diagnostics_battery_live">Батарея зараз</string>
-  <string name="diagnostics_session_battery_percent_value">Приблизно %1$.0f відсоткових пунктів</string>
-  <string name="diagnostics_session_battery_unavailable">Лічильники батареї недоступні</string>
-  <string name="diagnostics_torrent_header">ТОРРЕНТ</string>
-  <string name="diagnostics_torrent_peer_status">Стан пірів</string>
-  <string name="diagnostics_torrent_peers_value">Пірів: %1$d | Сідів: %2$d</string>
-  <string name="diagnostics_torrent_loaded">Завантажено</string>
-  <string name="diagnostics_torrent_loaded_value">%1$s / %2$s (%3$d%%)</string>
-  <string name="diagnostics_torrent_transfer">Швидкість</string>
-  <string name="diagnostics_torrent_transfer_value">Завантаження: %1$s | Віддача: %2$s</string>
-  <string name="diagnostics_app_cpu">CPU додатку</string>
-  <string name="diagnostics_memory_cache_header">ПАМ\'ЯТЬ ТА КЕШ</string>
-  <string name="diagnostics_process_memory">Процес</string>
-  <string name="diagnostics_process_memory_value">PSS %1$s | Java %2$s/%3$s | Нативна пам\'ять %4$s</string>
-  <string name="diagnostics_playback_cache">Відтворення</string>
-  <string name="diagnostics_playback_cache_value">Буфер: %1$.1f с | Пакети: %2$s | Дисковий кеш: %3$s</string>
   <string name="toast_failed_to_read_file">Не вдалося прочитати файл: %1$s</string>
   <string name="pref_decoder_vulkan_experimental_title">Vulkan (Експериментально)</string>
   <string name="hdr_mode_off">Вимкнено</string>
@@ -993,7 +978,6 @@
   <string name="hdr_mode_linear">Лінійний HDR</string>
   <string name="hdr_mode_linear_short">Лінійний</string>
   <string name="hdr_mode_linear_description">Лінійний конвеєр світла HDR із шейдерами hdr-toys Astra та Bottosson</string>
-  <string name="hdr_mode_output_diagnostic">HDR — Режим виводу %1$s</string>
   <string name="pref_section_support">Підтримка</string>
   <string name="pref_section_updates">Оновлення</string>
   <string name="pref_section_system">Система</string>
@@ -1496,6 +1480,8 @@
   <string name="ui_media">Медіа</string>
   <string name="ui_saved_media">Збережені посилання</string>
   <string name="ui_media_info">Відомості про медіа</string>
+  <string name="media_info_playback_snapshot">Показано дані, які програвач може прочитати з потоку. Деякі відомості про файл можуть бути недоступні.</string>
+  <string name="media_info_unavailable">Відомості про медіа для цього джерела недоступні.</string>
   <string name="ui_analyzing_media_file">Аналіз медіафайлу…</string>
   <string name="ui_media_tracks_summary">Зведення медіадоріжок</string>
   <string name="ui_container_metadata">Метадані контейнера</string>
@@ -1566,7 +1552,6 @@
   <string name="ui_auto_check_for_updates">Автоперевірка оновлень</string>
   <string name="ui_check_on_startup">Перевіряти під час запуску</string>
   <string name="ui_check_for_updates_now">Перевірити наявність оновлень зараз</string>
-  <string name="ui_update_channel">Канал оновлень</string>
   <string name="update_whats_new">Що нового</string>
   <string name="update_no_release_notes">Примітки до випуску відсутні.</string>
   <string name="update_ready_to_install">Готово до встановлення</string>
@@ -1576,8 +1561,6 @@
   <string name="update_size">Розмір</string>
   <string name="update_package">Пакет</string>
   <string name="update_unknown_size">Невідомий розмір</string>
-  <string name="update_beta_build_format">Бета r%1$d</string>
-  <string name="ui_beta_badge_suffix"> (Бета)</string>
   <string name="ui_core_open_source_dependencies_used_by_mpvrx">Основні відкриті залежності, що використовуються в mpvRx.</string>
   <string name="ui_copy_upi_id">Скопіювати UPI ID</string>
   <string name="ui_already_using_latest_version">Уже використовується остання версія</string>
@@ -2704,7 +2687,6 @@
   <string name="pref_thumbnail_generator_mediastore">MediaStore</string>
   <string name="pref_thumbnail_generator_native_summary">Видобувати мініатюри й обкладинки з локальних файлів. Зміна очищує кеш.</string>
   <string name="pref_thumbnail_generator_mediastore_summary">Мініатюри й обкладинки Android. Зміна очищує кеш. Мережеві перегляди використовують Native.</string>
-  <string name="ui_update_channels_summary">Стабільні версії, нічні попередні версії або експериментальні збірки CI.</string>
   <string name="tv_nav_settings">Налаштування</string>
   <string name="tv_move_up">Перемістити вгору</string>
   <string name="tv_move_down">Перемістити вниз</string>

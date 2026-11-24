@@ -173,6 +173,8 @@
   <string name="pref_clear_thumbnail_cache_title">Vorschaubild-Cache leeren</string>
   <string name="pref_clear_thumbnail_cache_summary">Alle zwischengespeicherten Video-Vorschaubilder löschen</string>
   <string name="pref_layout_title">Player-Layout</string>
+  <string name="pref_layout_media_format_badges_title">Kennzeichen für Medienformate</string>
+  <string name="pref_layout_media_format_badges_summary">Auflösung, Codecs, HDR und Audioinformationen unter dem Videotitel anzeigen.</string>
   <string name="pref_layout_summary">Anordnung der Player-Schaltflächen anpassen</string>
   <string name="pref_layout_reset_default">Auf Standard zurücksetzen</string>
   <string name="pref_layout_top_right_controls">Steuerelemente oben rechts</string>
@@ -192,6 +194,9 @@
   <string name="pref_player_orientation_reverse_landscape">Umgekehrtes Querformat</string>
   <string name="pref_player_orientation_sensor_landscape">Querformat per Sensor</string>
   <string name="pref_player_save_position_on_quit">Position beim Beenden speichern</string>
+  <string name="pref_player_watched_threshold_title">Gesehen-Schwellenwert</string>
+  <string name="pref_player_watched_threshold_summary">Video als gesehen markieren, wenn die Wiedergabe %d%% erreicht</string>
+  <string name="pref_player_watched_threshold_summary_never">Nie automatisch als gesehen markieren</string>
   <string name="pref_player_double_tap_seek_duration">Sprungdauer beim Tippen</string>
   <string name="pref_player_custom_skip_duration_title">Benutzerdefinierte Sprungdauer</string>
   <string name="pref_player_custom_skip_duration_summary">Dauer für den Vorwärtssprung mit der benutzerdefinierten Sprungtaste</string>
@@ -903,26 +908,6 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="player_move_subtitles_hint">Nach oben/unten ziehen, um Untertitel zu verschieben</string>
   <string name="player_next_dialog">Nächster Dialog</string>
   <string name="player_previous_dialog">Vorheriger Dialog</string>
-  <string name="diagnostics_playback_decoder_header">WIEDERGABE &amp; DECODER</string>
-  <string name="diagnostics_power_thermals_header">ENERGIE &amp; TEMPERATUREN</string>
-  <string name="diagnostics_session_header">SITZUNG</string>
-  <string name="diagnostics_session_battery_used">Akkuverbrauch der Sitzung (netto)</string>
-  <string name="diagnostics_battery_live">Akku aktuell</string>
-  <string name="diagnostics_session_battery_percent_value">Ca. %1$.0f Prozentpunkte</string>
-  <string name="diagnostics_session_battery_unavailable">Akkuzähler nicht verfügbar</string>
-  <string name="diagnostics_torrent_header">TORRENT</string>
-  <string name="diagnostics_torrent_peer_status">Peer-Status</string>
-  <string name="diagnostics_torrent_peers_value">%1$d Peers | %2$d Seeder</string>
-  <string name="diagnostics_torrent_loaded">Geladen</string>
-  <string name="diagnostics_torrent_loaded_value">%1$s / %2$s (%3$d%%)</string>
-  <string name="diagnostics_torrent_transfer">Übertragung</string>
-  <string name="diagnostics_torrent_transfer_value">Download %1$s | Upload %2$s</string>
-  <string name="diagnostics_app_cpu">App-CPU</string>
-  <string name="diagnostics_memory_cache_header">SPEICHER &amp; CACHE</string>
-  <string name="diagnostics_process_memory">Prozess</string>
-  <string name="diagnostics_process_memory_value">PSS %1$s | Java %2$s/%3$s | Nativ %4$s</string>
-  <string name="diagnostics_playback_cache">Wiedergabe</string>
-  <string name="diagnostics_playback_cache_value">Gepuffert %1$.1f s | Pakete %2$s | Disk-Cache %3$s</string>
   <string name="toast_failed_to_read_file">Datei konnte nicht gelesen werden: %1$s</string>
   <string name="pref_decoder_vulkan_experimental_title">Vulkan (Experimentell)</string>
   <string name="hdr_mode_off">Aus</string>
@@ -933,7 +918,6 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="hdr_mode_linear">Lineares HDR</string>
   <string name="hdr_mode_linear_short">Linear</string>
   <string name="hdr_mode_linear_description">Lineare HDR-Pipeline über die Astra- und Bottosson-Shader von hdr-toys</string>
-  <string name="hdr_mode_output_diagnostic">HDR – Ausgabe im Modus %1$s</string>
   <string name="pref_section_support">Unterstützung</string>
   <string name="pref_section_updates">Aktualisierungen</string>
   <string name="pref_section_system">System</string>
@@ -1316,6 +1300,8 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="ui_script_runtime">Skript-Laufzeit</string>
   <string name="ui_newly_enabled_scripts_can_load_during_playback_scripts_you_turn">Aktivierte Skripte laden sofort. Video neu öffnen, um deaktivierte ganz zu stoppen.</string>
   <string name="ui_media_info">Medieninformationen</string>
+  <string name="media_info_playback_snapshot">Zeigt die Informationen, die der Player aus diesem Stream lesen kann. Einige Dateidetails sind möglicherweise nicht verfügbar.</string>
+  <string name="media_info_unavailable">Für diese Quelle sind keine Medieninformationen verfügbar.</string>
   <string name="ui_analyzing_media_file">Mediendatei wird analysiert...</string>
   <string name="ui_media_tracks_summary">Übersicht der Medientracks</string>
   <string name="ui_container_metadata">Container-Metadaten</string>
@@ -1860,7 +1846,6 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="ui_yt_dlp_version">Version %1$s</string>
   <string name="ui_yt_dlp_commit">Commit %1$s</string>
   <string name="ui_version_unavailable">Version nicht verfügbar</string>
-  <string name="ui_update_channel">Update-Kanal</string>
   <string name="update_whats_new">Neuigkeiten</string>
   <string name="update_no_release_notes">Keine Versionshinweise vorhanden.</string>
   <string name="update_ready_to_install">Bereit zur Installation</string>
@@ -1870,8 +1855,6 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="update_size">Größe</string>
   <string name="update_package">Paket</string>
   <string name="update_unknown_size">Unbekannte Größe</string>
-  <string name="update_beta_build_format">Beta r%1$d</string>
-  <string name="ui_beta_badge_suffix">\u0020(Beta)</string>
   <string name="player_video_quality">Videoqualität</string>
   <string name="player_video_quality_button">Videoqualität</string>
   <string name="network_bookmark_add">Ordner als Lesezeichen speichern</string>
@@ -2731,7 +2714,6 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="pref_thumbnail_generator_mediastore">MediaStore</string>
   <string name="pref_thumbnail_generator_native_summary">Vorschaubilder und Cover aus lokalen Dateien extrahieren. Wechsel leert den Cache.</string>
   <string name="pref_thumbnail_generator_mediastore_summary">Android-Vorschaubilder und Cover nutzen. Wechsel leert den Cache. Netzwerkvorschauen nutzen Native.</string>
-  <string name="ui_update_channels_summary">Stabile Versionen, nächtliche Vorschauversionen oder experimentelle CI-Builds.</string>
   <string name="tv_nav_settings">Einstellungen</string>
   <string name="tv_move_up">Nach oben verschieben</string>
   <string name="tv_move_down">Nach unten verschieben</string>

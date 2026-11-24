@@ -173,6 +173,8 @@
   <string name="pref_clear_thumbnail_cache_title">مسح ذاكرة الصور المصغّرة</string>
   <string name="pref_clear_thumbnail_cache_summary">حذف جميع صور الفيديو المصغّرة المخزّنة مؤقتًا</string>
   <string name="pref_layout_title">تخطيط المشغّل</string>
+  <string name="pref_layout_media_format_badges_title">شارات تنسيق الوسائط</string>
+  <string name="pref_layout_media_format_badges_summary">عرض الدقة وأنواع الترميز وHDR ومعلومات الصوت أسفل عنوان الفيديو.</string>
   <string name="pref_layout_summary">تخصيص تخطيط أزرار المشغّل</string>
   <string name="pref_layout_reset_default">إعادة الضبط إلى الافتراضي</string>
   <string name="pref_layout_top_right_controls">عناصر التحكم أعلى اليمين</string>
@@ -192,6 +194,9 @@
   <string name="pref_player_orientation_reverse_landscape">أفقي معكوس</string>
   <string name="pref_player_orientation_sensor_landscape">أفقي حسب المستشعر</string>
   <string name="pref_player_save_position_on_quit">حفظ الموضع عند الخروج</string>
+  <string name="pref_player_watched_threshold_title">حد المشاهدة</string>
+  <string name="pref_player_watched_threshold_summary">وضع علامة تمت المشاهدة عند وصول التشغيل إلى %d%%</string>
+  <string name="pref_player_watched_threshold_summary_never">عدم وضع علامة تمت المشاهدة تلقائيًا</string>
   <string name="pref_player_double_tap_seek_duration">مدة التقديم بالنقر</string>
   <string name="pref_player_custom_skip_duration_title">مدة تخطٍ مخصصة</string>
   <string name="pref_player_custom_skip_duration_summary">المدة المطلوب تخطيها للأمام بزر التخطي المخصص</string>
@@ -919,26 +924,6 @@
   <string name="player_move_subtitles_hint">اسحب لأعلى/لأسفل لتحريك الترجمة</string>
   <string name="player_next_dialog">الحوار التالي</string>
   <string name="player_previous_dialog">الحوار السابق</string>
-  <string name="diagnostics_playback_decoder_header">التشغيل وفك الترميز</string>
-  <string name="diagnostics_power_thermals_header">الطاقة ودرجة الحرارة</string>
-  <string name="diagnostics_session_header">الجلسة</string>
-  <string name="diagnostics_session_battery_used">استهلاك بطارية الجلسة (الصافي)</string>
-  <string name="diagnostics_battery_live">البطارية الآن</string>
-  <string name="diagnostics_session_battery_percent_value">حوالي %1$.0f نقطة مئوية</string>
-  <string name="diagnostics_session_battery_unavailable">عدادات البطارية غير متاحة</string>
-  <string name="diagnostics_torrent_header">التورنت</string>
-  <string name="diagnostics_torrent_peer_status">حالة الأقران</string>
-  <string name="diagnostics_torrent_peers_value">%1$d أقران | %2$d مصادر</string>
-  <string name="diagnostics_torrent_loaded">تم التنزيل</string>
-  <string name="diagnostics_torrent_loaded_value">%1$s / %2$s (%3$d%%)</string>
-  <string name="diagnostics_torrent_transfer">النقل</string>
-  <string name="diagnostics_torrent_transfer_value">تنزيل %1$s | رفع %2$s</string>
-  <string name="diagnostics_app_cpu">معالج التطبيق</string>
-  <string name="diagnostics_memory_cache_header">الذاكرة والتخزين المؤقت</string>
-  <string name="diagnostics_process_memory">العملية</string>
-  <string name="diagnostics_process_memory_value">PSS %1$s | Java %2$s/%3$s | أصلي %4$s</string>
-  <string name="diagnostics_playback_cache">التشغيل</string>
-  <string name="diagnostics_playback_cache_value">مخزن مؤقتًا %1$.1f ث | الحزم %2$s | ذاكرة القرص المؤقتة %3$s</string>
   <string name="toast_failed_to_read_file">تعذّرت قراءة الملف: %1$s</string>
   <string name="pref_decoder_vulkan_experimental_title">Vulkan (تجريبي)</string>
   <string name="hdr_mode_off">متوقف</string>
@@ -949,7 +934,6 @@
   <string name="hdr_mode_linear">HDR خطي</string>
   <string name="hdr_mode_linear_short">خطي</string>
   <string name="hdr_mode_linear_description">إخراج HDR الخطي عبر سلسلة تأثيرات hdr-toys من Astra وBottosson</string>
-  <string name="hdr_mode_output_diagnostic">HDR - إخراج وضع %1$s</string>
   <string name="pref_section_support">الدعم</string>
   <string name="pref_section_updates">التحديثات</string>
   <string name="pref_section_system">النظام</string>
@@ -1360,6 +1344,8 @@
   <string name="ui_script_runtime">بيئة تشغيل البرنامج النصي</string>
   <string name="ui_newly_enabled_scripts_can_load_during_playback_scripts_you_turn">تُحمّل السكربتات المفعّلة الآن. أعد فتح الفيديو لإيقاف المعطّلة بالكامل.</string>
   <string name="ui_media_info">معلومات الوسائط</string>
+  <string name="media_info_playback_snapshot">عرض المعلومات التي يمكن للمشغّل قراءتها من هذا البث. قد لا تتوفر بعض تفاصيل الملف.</string>
+  <string name="media_info_unavailable">لا تتوفر معلومات وسائط لهذا المصدر.</string>
   <string name="ui_analyzing_media_file">جارٍ تحليل ملف الوسائط...</string>
   <string name="ui_media_tracks_summary">ملخّص مسارات الوسائط</string>
   <string name="ui_container_metadata">البيانات الوصفية للحاوية</string>
@@ -1910,7 +1896,6 @@
   <string name="ui_yt_dlp_version">الإصدار %1$s</string>
   <string name="ui_yt_dlp_commit">الالتزام %1$s</string>
   <string name="ui_version_unavailable">الإصدار غير متاح</string>
-  <string name="ui_update_channel">قناة التحديث</string>
   <string name="update_whats_new">ما الجديد</string>
   <string name="update_no_release_notes">لا توجد ملاحظات إصدار.</string>
   <string name="update_ready_to_install">جاهز للتثبيت</string>
@@ -1920,8 +1905,6 @@
   <string name="update_size">الحجم</string>
   <string name="update_package">الحزمة</string>
   <string name="update_unknown_size">حجم غير معروف</string>
-  <string name="update_beta_build_format">تجريبي r%1$d</string>
-  <string name="ui_beta_badge_suffix">\u0020(تجريبي)</string>
   <string name="player_video_quality">جودة الفيديو</string>
   <string name="player_video_quality_button">جودة الفيديو</string>
   <string name="network_bookmark_add">وضع إشارة مرجعية للمجلد</string>
@@ -2829,7 +2812,6 @@
   <string name="pref_thumbnail_generator_mediastore">MediaStore</string>
   <string name="pref_thumbnail_generator_native_summary">استخرج الصور المصغرة والأغلفة من الملفات المحلية. التبديل يمسح التخزين المؤقت.</string>
   <string name="pref_thumbnail_generator_mediastore_summary">استخدم صور Android المصغرة والأغلفة. التبديل يمسح التخزين المؤقت. معاينات الشبكة تستخدم Native.</string>
-  <string name="ui_update_channels_summary">إصدارات مستقرة أو معاينات ليلية أو إصدارات تجريبية من التكامل المستمر.</string>
   <string name="tv_nav_settings">الإعدادات</string>
   <string name="tv_move_up">نقل لأعلى</string>
   <string name="tv_move_down">نقل لأسفل</string>

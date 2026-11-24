@@ -22,6 +22,7 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
@@ -83,7 +84,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -119,6 +119,10 @@ import androidx.compose.ui.zIndex
 import androidx.constraintlayout.compose.ConstrainScope
 import androidx.constraintlayout.compose.ConstraintLayout
 import androidx.constraintlayout.compose.Dimension
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.ui.components.SwipeDismissibleToast
 import app.gyrolet.mpvrx.preferences.AdvancedPreferences
@@ -139,6 +143,7 @@ import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.Decoder.Companion.getDecoderFromValue
 import app.gyrolet.mpvrx.ui.player.InAppMusicSheetState
 import app.gyrolet.mpvrx.ui.player.Panels
+import app.gyrolet.mpvrx.ui.player.PlaybackPhase
 import app.gyrolet.mpvrx.ui.player.PlayerActivity
 import app.gyrolet.mpvrx.ui.player.PlayerUpdates
 import app.gyrolet.mpvrx.ui.player.PlayerViewModel
@@ -159,6 +164,7 @@ import app.gyrolet.mpvrx.ui.player.controls.components.LocalPlayerButtonsOpacity
 import app.gyrolet.mpvrx.ui.player.controls.components.asPlayerButtonBackground
 import app.gyrolet.mpvrx.ui.player.controls.components.MediaScopesOverlay
 import app.gyrolet.mpvrx.ui.player.controls.components.MultipleSpeedPlayerUpdate
+import app.gyrolet.mpvrx.ui.player.controls.components.PlaybackFormatBadgeRow
 import app.gyrolet.mpvrx.ui.player.controls.components.ResumeAvailablePlayerUpdate
 import app.gyrolet.mpvrx.ui.player.controls.components.ResumedFromPlayerUpdate
 import app.gyrolet.mpvrx.ui.player.controls.components.SeekPlayerUpdate
@@ -177,8 +183,10 @@ import app.gyrolet.mpvrx.ui.theme.playerRippleConfiguration
 import app.gyrolet.mpvrx.ui.theme.spacing
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import app.gyrolet.mpvrx.ui.liquidglass.AdaptiveControlsContainer
 import app.gyrolet.mpvrx.ui.liquidglass.LiquidPillButton
@@ -225,12 +233,11 @@ internal fun AudioPlayerScreen(
   val decoder = remember(activeDecoder, configuredDecoder) {
     getDecoderFromValue(activeDecoder?.takeIf { it.isNotBlank() } ?: configuredDecoder ?: "auto")
   }
+  // Closing a sheet or panel leaves the controls hidden; only a tap brings them back.
   val onOpenSheet: (Sheets) -> Unit = remember(viewModel) {
     {
       viewModel.sheetShown.update { _ -> it }
-      if (it == Sheets.None) {
-        viewModel.showControls()
-      } else {
+      if (it != Sheets.None) {
         viewModel.hideControls()
         viewModel.panelShown.update { Panels.None }
       }
@@ -239,9 +246,7 @@ internal fun AudioPlayerScreen(
   val onOpenPanel: (Panels) -> Unit = remember(viewModel) {
     {
       viewModel.panelShown.update { _ -> it }
-      if (it == Panels.None) {
-        viewModel.showControls()
-      } else {
+      if (it != Panels.None) {
         viewModel.hideControls()
         viewModel.sheetShown.update { Sheets.None }
       }
@@ -520,11 +525,13 @@ fun PlayerControls(
     initial = PlaybackSession.isVideoBackgroundPlaybackEnabled(),
   )
 
-  val onOpenSheet: (Sheets) -> Unit = remember(viewModel) {
+  // Closing a sheet or panel leaves the controls hidden on touch devices; a TV remote needs
+  // them back to keep a focus target.
+  val onOpenSheet: (Sheets) -> Unit = remember(viewModel, isTelevision) {
     {
       viewModel.sheetShown.update { _ -> it }
       if (it == Sheets.None) {
-        viewModel.showControls()
+        if (isTelevision) viewModel.showControls()
       } else {
         viewModel.hideControls()
         viewModel.panelShown.update { Panels.None }
@@ -532,11 +539,11 @@ fun PlayerControls(
     }
   }
 
-  val onOpenPanel: (Panels) -> Unit = remember(viewModel) {
+  val onOpenPanel: (Panels) -> Unit = remember(viewModel, isTelevision) {
     {
       viewModel.panelShown.update { _ -> it }
       if (it == Panels.None) {
-        viewModel.showControls()
+        if (isTelevision) viewModel.showControls()
       } else {
         viewModel.hideControls()
         viewModel.sheetShown.update { Sheets.None }
@@ -580,7 +587,7 @@ fun PlayerControls(
   val rawMediaTitle by PlaybackSession.propString["media-title"].collectAsStateWithLifecycle()
   val queuedTitle =
     playbackQueue.currentItem?.title?.takeIf { playbackQueue.isExplicitQueue && it.isNotBlank() }
-  val mediaTitle =
+  val defaultMediaTitle =
     remember(queuedTitle, rawMediaTitle, playerActivity, showMediaExtensions) {
       val title = queuedTitle
         ?: playerActivity.getTitleForControls().takeIf { it.isNotBlank() }
@@ -673,7 +680,7 @@ fun PlayerControls(
       viewModel.hideControls()
     } else if (!visible && isPlayerDrawerShown) {
       isPlayerDrawerShown = false
-      if (viewModel.sheetShown.value == Sheets.None && viewModel.panelShown.value == Panels.None) {
+      if (isTelevision && viewModel.sheetShown.value == Sheets.None && viewModel.panelShown.value == Panels.None) {
         viewModel.showControls()
       }
     }
@@ -685,6 +692,18 @@ fun PlayerControls(
   val areSlidersShown =
     (isBrightnessSliderShown && showBrightnessGestureOverlay) ||
       (isVolumeSliderShown && showVolumeGestureOverlay)
+  val hasLoadedVideo =
+    playbackSessionState.phase == PlaybackPhase.READY || playbackSessionState.phase == PlaybackPhase.BACKGROUND
+  val configuredTitle =
+    if (hasLoadedVideo) {
+      rememberConfiguredVideoTitle(
+        playbackGeneration = playbackSessionState.generation,
+        visible = isPlayerDrawerShown || (controlsShown && (isTelevision || (!areControlsLocked && !areSlidersShown))),
+      )
+    } else {
+      null
+    }
+  val mediaTitle = configuredTitle ?: defaultMediaTitle
   val gestureSeekUpdate by viewModel.playerUpdate.collectAsState()
   // The auto-hide timer keeps running through a swipe-seek, even while paused.
   val isPlayingForAutoHide = paused == false || gestureSeekUpdate is PlayerUpdates.HorizontalSeek
@@ -748,6 +767,22 @@ fun PlayerControls(
     label = "controls_edge_vignette",
   )
 
+  val glassSource = rememberVideoGlassSource(videoSurface)
+  val videoSurfaceReady = videoSurface?.surfaceReady?.collectAsState()?.value == true
+  val videoFrameReady = videoSurface?.textureFrameReadyState?.collectAsState()?.value == true
+  // Recreate the recorder when the source or color space changes so it cannot replay stale frames.
+  val videoBackdrop = key(glassSource, isHdrOutputEnabled, liquidGlassInHdr) {
+    rememberLayerBackdrop(onDraw = { with(glassSource) { drawVideo() } })
+  }
+  val playerKyantBackdrop = videoBackdrop.takeIf {
+    enableLiquidGlass &&
+      (!isHdrOutputEnabled || liquidGlassInHdr) &&
+      videoSurface?.isTextureSurface == true &&
+      videoSurfaceReady &&
+      videoFrameReady &&
+      glassSource.scene != null
+  }
+
   if (isTelevision) {
     val tvSheetShown by viewModel.sheetShown.collectAsState()
     val tvPanelShown by viewModel.panelShown.collectAsState()
@@ -807,6 +842,9 @@ fun PlayerControls(
               .clipToBounds()
               .onSizeChanged { playerBounds = it },
         ) {
+          if (playerKyantBackdrop != null) {
+            VideoGlassBackdropSource(glassSource, playerKyantBackdrop)
+          }
           VideoOpenAnimationOverlay(
             style = videoOpenAnim,
             speedMultiplier = animSpeed,
@@ -837,27 +875,29 @@ fun PlayerControls(
             modifier = Modifier.fillMaxSize(),
           )
 
-          TvPlayerControls(
-            viewModel = viewModel,
-            controlsShown = controlsShown,
-            overlayOpen = tvSheetShown != Sheets.None || tvPanelShown != Panels.None,
-            paused = paused == true,
-            mediaTitle = mediaTitle,
-            chapterTitle = currentChapter?.let(chapters::getOrNull)?.name,
-            durationSeconds = seekbarDuration,
-            chapterStarts = if (showChapterIndicators) tvChapterStarts else emptyList(),
-            showBufferedRange = showBufferedRange,
-            hasSubtitles = true,
-            hasAudioTracks = tvAudioTracks.isNotEmpty(),
-            hasChapters = chapters.isNotEmpty(),
-            showQualityButton = showVideoQualitySelector,
-            playbackSpeed = playbackSpeed ?: 1f,
-            decoder = decoder,
-            skipSegmentLabel = currentSkippableSegment?.type?.labelRes?.let { stringResource(it) },
-            showBuffering = showBufferingIndicator,
-            autoHideMillis = playerTimeToDisappear.toLong(),
-            onOpenSheet = onOpenSheet,
-          )
+          CompositionLocalProvider(LocalKyantPlayerBackdrop provides playerKyantBackdrop) {
+            TvPlayerControls(
+              viewModel = viewModel,
+              controlsShown = controlsShown,
+              overlayOpen = tvSheetShown != Sheets.None || tvPanelShown != Panels.None,
+              paused = paused == true,
+              mediaTitle = mediaTitle,
+              chapterTitle = currentChapter?.let(chapters::getOrNull)?.name,
+              durationSeconds = seekbarDuration,
+              chapterStarts = if (showChapterIndicators) tvChapterStarts else emptyList(),
+              showBufferedRange = showBufferedRange,
+              hasSubtitles = true,
+              hasAudioTracks = tvAudioTracks.isNotEmpty(),
+              hasChapters = chapters.isNotEmpty(),
+              showQualityButton = showVideoQualitySelector,
+              playbackSpeed = playbackSpeed ?: 1f,
+              decoder = decoder,
+              skipSegmentLabel = currentSkippableSegment?.type?.labelRes?.let { stringResource(it) },
+              showBuffering = showBufferingIndicator,
+              autoHideMillis = playerTimeToDisappear.toLong(),
+              onOpenSheet = onOpenSheet,
+            )
+          }
 
           PlayerSheets(
             viewModel = viewModel,
@@ -955,27 +995,6 @@ fun PlayerControls(
       // Compact rendering belongs to drawer tiles; player controls retain live labels and expansion.
       compact = false,
     )
-  }
-
-  val glassSource = rememberVideoGlassSource(videoSurface)
-  val videoSurfaceReady = videoSurface?.surfaceReady?.collectAsState()?.value == true
-  val videoFrameReady = videoSurface?.textureFrameReadyState?.collectAsState()?.value == true
-  // Recreate the recorder with the actual source scene. The old persistent recorder could
-  // keep painting a released TextureView's pixels after an HDR/native-surface handoff.
-  val videoBackdrop = key(glassSource, isHdrOutputEnabled, liquidGlassInHdr) {
-    // HDR output changes the captured colorspace even when the TextureView stays mounted.
-    // A new recorder must not replay pre-HDR pixels or filters over the new output.
-    rememberLayerBackdrop(onDraw = { with(glassSource) { drawVideo() } })
-  }
-  // Native HDR output is a separate SurfaceView: Kyaant cannot sample it from Compose.
-  // Hide the live sampler during mode changes and use the non-sampling frosted treatment.
-  val playerKyantBackdrop = videoBackdrop.takeIf {
-    enableLiquidGlass &&
-      (!isHdrOutputEnabled || liquidGlassInHdr) &&
-      videoSurface?.isTextureSurface == true &&
-      videoSurfaceReady &&
-      videoFrameReady &&
-      glassSource.scene != null
   }
 
   CompositionLocalProvider(
@@ -2270,28 +2289,37 @@ fun PlayerControls(
                 }
               }
             }
-            if (isPortrait) {
-              titleControls()
-            } else {
-              LandscapePlayerHeader(
-                title = titleControls,
-                actions = {
-                  AnimatedVisibility(
-                    visible = controlsShown && !areControlsLocked && !areSlidersShown,
-                    enter = buildControlsEnterH(controlsAnimStyle, reduceMotion, enterMs) { it },
-                    exit = buildControlsExitH(controlsAnimStyle, reduceMotion, exitMs) { it },
-                  ) {
-                    PlayerButtonTheme {
-                      LandscapeActionGroup(
-                        buttons = topRightButtons,
-                        endAligned = true,
-                        fillWidth = false,
-                        renderButton = renderLandscapeButton,
-                      )
+            Column {
+              if (isPortrait) {
+                titleControls()
+              } else {
+                LandscapePlayerHeader(
+                  title = titleControls,
+                  actions = {
+                    AnimatedVisibility(
+                      visible = controlsShown && !areControlsLocked && !areSlidersShown,
+                      enter = buildControlsEnterH(controlsAnimStyle, reduceMotion, enterMs) { it },
+                      exit = buildControlsExitH(controlsAnimStyle, reduceMotion, exitMs) { it },
+                    ) {
+                      PlayerButtonTheme {
+                        LandscapeActionGroup(
+                          buttons = topRightButtons,
+                          endAligned = true,
+                          fillWidth = false,
+                          renderButton = renderLandscapeButton,
+                        )
+                      }
                     }
-                  }
-                },
-              )
+                  },
+                )
+              }
+              AnimatedVisibility(
+                visible = controlsShown && !areControlsLocked && !areSlidersShown,
+                enter = buildControlsEnterH(controlsAnimStyle, reduceMotion, enterMs) { -it },
+                exit = buildControlsExitH(controlsAnimStyle, reduceMotion, exitMs) { -it },
+              ) {
+                PlaybackFormatBadgeRow(Modifier.padding(top = 5.dp))
+              }
             }
           }
 
@@ -2489,6 +2517,41 @@ fun PlayerControls(
       }
     }
   }
+}
+
+@Composable
+private fun rememberConfiguredVideoTitle(
+  playbackGeneration: Long,
+  visible: Boolean,
+): String? {
+  val format by PlaybackSession.propString["options/title"].collectAsStateWithLifecycle()
+  val defaultFormat by PlaybackSession.propString["option-info/title/default-value"].collectAsStateWithLifecycle()
+  // The built-in mpv format should not replace mpvRx's normal filename and queue titles.
+  val customFormat = format?.takeUnless { it == defaultFormat } ?: return null
+  if ('$' !in customFormat) return customFormat
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var expandedTitle by remember(playbackGeneration, customFormat) { mutableStateOf<String?>(null) }
+  LaunchedEffect(lifecycleOwner, playbackGeneration, customFormat, visible) {
+    if (!visible) return@LaunchedEffect
+    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      // Templates can reference live playback properties; refresh only while the controls are visible.
+      while (PlaybackSession.state.value.generation == playbackGeneration) {
+        val title =
+          withContext(Dispatchers.IO) {
+            PlaybackSession.commandNode("expand-text", customFormat)?.asString()
+          }
+        if (PlaybackSession.state.value.generation != playbackGeneration) break
+        expandedTitle = title
+        if (title == null) {
+          Log.w("PlayerControls", "mpv could not expand the configured video title")
+          break
+        }
+        delay(1_000)
+      }
+    }
+  }
+  return expandedTitle
 }
 
 private const val UNMEASURED_HEIGHT = -1
