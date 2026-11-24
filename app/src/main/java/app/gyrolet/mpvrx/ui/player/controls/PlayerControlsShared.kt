@@ -1741,16 +1741,28 @@ private fun rememberTimeAndNetworkStat(
     initialValue = TimeAndNetworkStat("--:--", "0 KB/s | --%", "--%"),
     key1 = clockFormat,
   ) {
+    var cachedBattery = "--%"
+    var lastBatteryCheck = 0L
     while (true) {
       val now = formatClock(context, clockFormat)
-      val bps = readNetworkBytesPerSecond()
-      val network =
-        when {
-          bps >= 1024 * 1024 -> String.format("%.1f MB/s", bps / (1024 * 1024))
-          bps >= 1024 -> String.format("%.0f KB/s", bps / 1024)
-          else -> "${bps.toInt()} B/s"
+      val (network, battery) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+          val bps = readNetworkBytesPerSecond()
+          val net =
+            when {
+              bps >= 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f MB/s", bps / (1024 * 1024))
+              bps >= 1024 -> String.format(java.util.Locale.US, "%.0f KB/s", bps / 1024)
+              else -> "${bps.toInt()} B/s"
+            }
+          // Battery percentage changes very slowly; throttle IPC registerReceiver calls to once every 15s
+          // rather than spamming BatteryManagerService over Binder every single second on the UI thread.
+          val currentUptime = android.os.SystemClock.uptimeMillis()
+          if (currentUptime - lastBatteryCheck >= 15_000L || lastBatteryCheck == 0L) {
+            lastBatteryCheck = currentUptime
+            cachedBattery = readBatterySnapshot(context).percentageText
+          }
+          net to cachedBattery
         }
-      val battery = readBatterySnapshot(context).percentageText
       value = TimeAndNetworkStat(now, "$network | $battery", battery)
       delay(1000)
     }

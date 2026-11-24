@@ -92,12 +92,16 @@ fun MiniAudioVisualizer(
     remember { mutableFloatStateOf(0.45f) }
   }
 
-  val bar1Height by animateFloatAsState(targetValue = bar1Target, label = "bar1_smooth")
-  val bar2Height by animateFloatAsState(targetValue = bar2Target, label = "bar2_smooth")
-  val bar3Height by animateFloatAsState(targetValue = bar3Target, label = "bar3_smooth")
-  val bar4Height by animateFloatAsState(targetValue = bar4Target, label = "bar4_smooth")
+  // Phase deferral: Keep as State<Float> and remember the list, reading .value exclusively inside
+  // Canvas (Draw phase). This eliminates continuous 60-120fps recompositions and per-frame list allocations.
+  val bar1Height = animateFloatAsState(targetValue = bar1Target, label = "bar1_smooth")
+  val bar2Height = animateFloatAsState(targetValue = bar2Target, label = "bar2_smooth")
+  val bar3Height = animateFloatAsState(targetValue = bar3Target, label = "bar3_smooth")
+  val bar4Height = animateFloatAsState(targetValue = bar4Target, label = "bar4_smooth")
 
-  val anims = listOf(bar1Height, bar2Height, bar3Height, bar4Height)
+  val anims = remember(bar1Height, bar2Height, bar3Height, bar4Height) {
+    listOf(bar1Height, bar2Height, bar3Height, bar4Height)
+  }
 
   Canvas(modifier = modifier) {
     val count = barCount.coerceIn(2, 4)
@@ -108,7 +112,7 @@ fun MiniAudioVisualizer(
     val cornerRadius = CornerRadius(widthPx / 2f, widthPx / 2f)
 
     for (i in 0 until count) {
-      val barHeightFraction = anims[i % anims.size].coerceIn(0.15f, 1f)
+      val barHeightFraction = anims[i % anims.size].value.coerceIn(0.15f, 1f)
       val barHeight = size.height * barHeightFraction
       val x = startX + i * (widthPx + spacingPx)
       val y = size.height - barHeight

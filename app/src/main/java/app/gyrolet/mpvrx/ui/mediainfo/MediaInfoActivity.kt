@@ -1787,7 +1787,7 @@ internal object MediaInfoDetails {
           }
         }
         // Keep source spacing exactly as received; only paint semantic spans.
-        items(count = lines.size) { index ->
+        items(count = lines.size, key = { index -> index }) { index ->
           val line = lines[index]
           val trimmed = line.trim()
           val delimiter = line.indexOf(" : ")

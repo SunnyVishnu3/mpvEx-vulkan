@@ -58,7 +58,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -736,12 +738,12 @@ private fun RoundedCheckbox(
   val uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
   val disabledAlpha = 0.38f
 
-  val animatedBgColor by animateColorAsState(
+  val animatedBgColorState = animateColorAsState(
     targetValue = if (checked) checkColor else Color.Transparent,
     animationSpec = AppMotion.spatial(AppMotion.Effect.Color, snap()),
     label = "checkboxBg",
   )
-  val animatedBorderColor by animateColorAsState(
+  val animatedBorderColorState = animateColorAsState(
     targetValue = if (checked) checkColor else uncheckedBorderColor,
     animationSpec = AppMotion.spatial(AppMotion.Effect.Color, snap()),
     label = "checkboxBorder",
@@ -757,6 +759,7 @@ private fun RoundedCheckbox(
     Modifier
   }
 
+  val strokeWidthDp = 2.dp
   Box(
     modifier =
       modifier
@@ -765,8 +768,19 @@ private fun RoundedCheckbox(
         .graphicsLayer {
           if (!enabled) alpha = disabledAlpha
         }
-        .background(animatedBgColor, CircleShape)
-        .border(2.dp, animatedBorderColor, CircleShape)
+        .drawBehind {
+          val bgColor = animatedBgColorState.value
+          if (bgColor != Color.Transparent) {
+            drawCircle(color = bgColor)
+          }
+          val borderColor = animatedBorderColorState.value
+          val strokeWidthPx = strokeWidthDp.toPx()
+          drawCircle(
+            color = borderColor,
+            radius = size.minDimension / 2f - strokeWidthPx / 2f,
+            style = Stroke(width = strokeWidthPx),
+          )
+        }
         .then(interactionModifier),
     contentAlignment = Alignment.Center,
   ) {

@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -524,7 +525,7 @@ class CrashActivity : AppCompatActivity() {
         } else {
           SelectionContainer(Modifier.fillMaxSize().padding(padding)) {
             LazyColumn(contentPadding = PaddingValues(16.dp), modifier = Modifier.fillMaxSize()) {
-              items(reportLines) { line ->
+              itemsIndexed(reportLines, key = { index, _ -> index }) { _, line ->
                 Text(
                   text = line.ifEmpty { " " },
                   fontFamily = FontFamily.Monospace,

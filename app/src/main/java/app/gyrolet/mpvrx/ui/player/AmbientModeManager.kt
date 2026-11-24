@@ -260,8 +260,17 @@ vec4 hook() {
       val scaleX = if (screenAr > vidAr) screenAr / vidAr else 1.0
       val scaleY = if (vidAr > screenAr) vidAr / screenAr else 1.0
 
-      if (abs(scaleX - lastAmbientScaleX) > 0.001 ||
-          abs(scaleY - lastAmbientScaleY) > 0.001) {
+      val scaleChanged =
+        abs(scaleX - lastAmbientScaleX) > 0.001 ||
+          abs(scaleY - lastAmbientScaleY) > 0.001
+
+      // Avoid re-writing GLSL shaders to disk and reloading MPV GPU pipelines if dimensions haven't changed.
+      val currentShader = ambientShaderFile
+      if (!scaleChanged && currentShader != null && currentShader.exists()) {
+        return
+      }
+
+      if (scaleChanged) {
         lastAmbientScaleX = scaleX
         lastAmbientScaleY = scaleY
         MPVLib.setPropertyDouble("video-scale-x", scaleX)

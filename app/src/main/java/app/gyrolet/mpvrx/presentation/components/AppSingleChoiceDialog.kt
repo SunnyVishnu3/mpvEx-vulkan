@@ -63,7 +63,7 @@ fun <T> AppSingleChoiceDialog(
         modifier = Modifier.fillMaxWidth().selectableGroup(),
         verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
       ) {
-        itemsIndexed(values) { index, itemValue ->
+        itemsIndexed(values, key = { _, itemValue -> itemValue.hashCode() }) { index, itemValue ->
           val selected = itemValue == value
           val interactionSource = remember { MutableInteractionSource() }
           val pressed by interactionSource.collectIsPressedAsState()
