@@ -357,24 +357,31 @@ internal fun SeekbarWithTimers(
   val animatedPosition = remember { Animatable(position) }
   val scope = rememberCoroutineScope()
 
-  LaunchedEffect(position, isUserInteracting, externalScrubbing) {
-    if (!isUserInteracting && position != animatedPosition.value) {
-      // Run the animation directly in this LaunchedEffect body (not via scope.launch).
-      // When `position` changes on the next poll, the effect is cancelled and relaunched,
-      // which retargets the same Animatable smoothly instead of stacking independent
-      // spring coroutines that fight each other and leak work every ~50ms.
-      if (externalScrubbing || position == 0f || kotlin.math.abs(position - animatedPosition.value) > SEEK_POSITION_SNAP_THRESHOLD_SECONDS) {
-        // Resume, media switches and seeks are discontinuities, not playback ticks.
-        animatedPosition.snapTo(position)
-      } else {
-        animatedPosition.animateTo(
-          targetValue = position,
-          animationSpec =
-            spring(
-              dampingRatio = AppMotion.Spatial.Standard.dampingRatio,
-              stiffness = AppMotion.Spatial.Standard.stiffness,
-            ),
-        )
+  LaunchedEffect(position, userPosition, isUserInteracting, externalScrubbing) {
+    val pinnedPosition =
+      if (isUserInteracting) userPosition else if (externalScrubbing) position else null
+    when {
+      pinnedPosition != null -> {
+        if (animatedPosition.value != pinnedPosition) animatedPosition.snapTo(pinnedPosition)
+      }
+      position != animatedPosition.value -> {
+        // Run the animation directly in this LaunchedEffect body (not via scope.launch).
+        // When `position` changes on the next poll, the effect is cancelled and relaunched,
+        // which retargets the same Animatable smoothly instead of stacking independent
+        // spring coroutines that fight each other and leak work every ~50ms.
+        if (position == 0f || kotlin.math.abs(position - animatedPosition.value) > SEEK_POSITION_SNAP_THRESHOLD_SECONDS) {
+          // Resume, media switches and seeks are discontinuities, not playback ticks.
+          animatedPosition.snapTo(position)
+        } else {
+          animatedPosition.animateTo(
+            targetValue = position,
+            animationSpec =
+              spring(
+                dampingRatio = AppMotion.Spatial.Standard.dampingRatio,
+                stiffness = AppMotion.Spatial.Standard.stiffness,
+              ),
+          )
+        }
       }
     }
   }

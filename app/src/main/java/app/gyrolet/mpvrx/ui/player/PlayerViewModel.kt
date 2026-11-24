@@ -1147,8 +1147,11 @@ class PlayerViewModel(
 
   fun seekAudioTo(positionSeconds: Float) {
     if (!positionSeconds.isFinite()) return
-    if (PlaybackSession.state.value.currentItem?.audiobook != null) AudiobookPlayback.seekInBook((positionSeconds * 1000).toLong())
-    else seekFromScrub(positionSeconds)
+    if (PlaybackSession.state.value.currentItem?.audiobook != null) {
+      isSeekInteractionActive = false
+      lastScrubTarget = Double.NaN
+      AudiobookPlayback.seekInBook((positionSeconds * 1000).toLong())
+    } else seekFromScrub(positionSeconds)
   }
 
   // Audio player UI state
@@ -3322,7 +3325,7 @@ fun restartFromBeginning() {
     }
     _seekState.value = SeekState()
     cancelFrameSeek()
-    isGestureSeeking = false
+    isSeekInteractionActive = false
     lastScrubTarget = Double.NaN
     lyricsLoadJob?.cancel()
     lyricsLoadJob = null
@@ -3774,14 +3777,16 @@ fun restartFromBeginning() {
     appContext.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
   }
 
-  // Like mpv-android's userIsOperatingSeekbar: playback positions never move the thumb mid-swipe.
-  @Volatile private var isGestureSeeking = false
+  // Like mpv-android's userIsOperatingSeekbar: playback positions never move the thumb mid-seek,
+  // whether the user is dragging the bar or swiping horizontally. Otherwise mpv's reported
+  // time-pos (quantised by the live seek commands) fights the drag and the thumb shakes.
+  @Volatile private var isSeekInteractionActive = false
   private var lastScrubTarget = Double.NaN
   private var frameSeekJob: Job? = null
 
   private fun publishPrecisePosition(time: Double) {
     val posFloat = time.toFloat()
-    if (isGestureSeeking || _precisePosition.value == posFloat) return
+    if (isSeekInteractionActive || _precisePosition.value == posFloat) return
     _precisePosition.value = posFloat
     updateLyricsActiveLine()
   }
@@ -5590,6 +5595,7 @@ fun restartFromBeginning() {
   /** Seekbar drag or tap: seeks follow the thumb at once, in 0.5 s steps. */
   fun scrubTo(position: Float) {
     if (!position.isFinite()) return
+    isSeekInteractionActive = true
     val target = clampSeekTarget(position.toDouble())
     if (abs(target - lastScrubTarget) < SCRUB_SEEK_STEP_SECONDS) return
     cancelFrameSeek()
@@ -5619,6 +5625,7 @@ fun restartFromBeginning() {
   /** Ends a seekbar drag or tap, which already seeked live. */
   fun seekFromScrub(position: Float) {
     if (!position.isFinite()) return
+    isSeekInteractionActive = false
     val target = clampSeekTarget(position.toDouble())
     if (reachesMediaEnd(target)) {
       seekToMediaEnd()
@@ -5636,7 +5643,7 @@ fun restartFromBeginning() {
   fun gestureSeekTo(position: Float) {
     if (!position.isFinite()) return
     val target = clampSeekTarget(position.toDouble())
-    isGestureSeeking = true
+    isSeekInteractionActive = true
     _precisePosition.value = target.toFloat()
     if (abs(target - lastScrubTarget) < SCRUB_SEEK_STEP_SECONDS) return
     cancelFrameSeek()
@@ -5646,13 +5653,16 @@ fun restartFromBeginning() {
 
   /** Ends a swipe (null cancels it). Its live seeks already landed; only a swipe to the end re-seeks. */
   fun finishGestureSeek(position: Float?) {
-    isGestureSeeking = false
+    isSeekInteractionActive = false
     lastScrubTarget = Double.NaN
     val target = position?.takeIf { it.isFinite() }?.let { clampSeekTarget(it.toDouble()) }
     if (target != null && reachesMediaEnd(target)) seekToMediaEnd()
-    PlaybackSession.getPropertyDouble("time-pos")?.let(::publishPrecisePosition)
-    if (target == null) return
-    syncplayManager.updatePlayerState(target, paused ?: false, doSeek = true)
+    if (target != null) {
+      _precisePosition.value = target.toFloat()
+      syncplayManager.updatePlayerState(target, paused ?: false, doSeek = true)
+    } else {
+      PlaybackSession.getPropertyDouble("time-pos")?.let(::publishPrecisePosition)
+    }
   }
 
   fun seekTo(
