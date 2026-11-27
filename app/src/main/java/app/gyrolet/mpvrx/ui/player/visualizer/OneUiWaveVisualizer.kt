@@ -26,6 +26,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.min
@@ -87,74 +90,77 @@ internal fun WaveVisualizerOverlay(
   var loudness by remember { mutableFloatStateOf(0f) }
   var outputVolume by remember { mutableFloatStateOf(features.volumeScale.coerceIn(0f, 1f)) }
   var beatPulse by remember { mutableFloatStateOf(0f) }
-  LaunchedEffect(isPlaying, isSheetOpen) {
+  val lifecycleOwner = LocalLifecycleOwner.current
+  LaunchedEffect(isPlaying, isSheetOpen, lifecycleOwner) {
     if (!isPlaying || isSheetOpen) {
       beatPulse = 0f
       return@LaunchedEffect
     }
-    var previous = 0L
-    var beatWasActive = false
-    fun responsiveLevel(value: Float): Float = sqrt(value.coerceIn(0f, 1f))
+    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      var previous = 0L
+      var beatWasActive = false
+      fun responsiveLevel(value: Float): Float = sqrt(value.coerceIn(0f, 1f))
 
-    while (true) {
-      withFrameNanos { now ->
-        val dt = if (previous == 0L) 0f else (now - previous) / 1_000_000_000f
-        previous = now
-        val lowTarget =
-          responsiveLevel(
-            features.subBass * 0.45f +
-              features.bass * 0.35f +
-              features.beat * 0.12f +
-              features.energy * 0.08f,
-          )
-        val midTarget =
-          responsiveLevel(
-            features.lowMid * 0.25f +
-              features.mid * 0.45f +
-              features.energy * 0.20f +
-              features.spectralFlux.coerceIn(0f, 1f) * 0.10f,
-          )
-        val highTarget =
-          responsiveLevel(
-            features.highMid * 0.25f +
-              features.treble * 0.45f +
-              features.spectralFlux.coerceIn(0f, 1f) * 0.22f +
-              features.beat * 0.08f,
-          )
-        val loudnessTarget =
-          responsiveLevel(
-            features.energy * 0.50f +
-              features.subBass * 0.10f +
-              features.bass * 0.15f +
-              features.mid * 0.15f +
-              features.treble * 0.10f,
-          )
+      while (true) {
+        withFrameNanos { now ->
+          val dt = if (previous == 0L) 0f else (now - previous) / 1_000_000_000f
+          previous = now
+          val lowTarget =
+            responsiveLevel(
+              features.subBass * 0.45f +
+                features.bass * 0.35f +
+                features.beat * 0.12f +
+                features.energy * 0.08f,
+            )
+          val midTarget =
+            responsiveLevel(
+              features.lowMid * 0.25f +
+                features.mid * 0.45f +
+                features.energy * 0.20f +
+                features.spectralFlux.coerceIn(0f, 1f) * 0.10f,
+            )
+          val highTarget =
+            responsiveLevel(
+              features.highMid * 0.25f +
+                features.treble * 0.45f +
+                features.spectralFlux.coerceIn(0f, 1f) * 0.22f +
+                features.beat * 0.08f,
+            )
+          val loudnessTarget =
+            responsiveLevel(
+              features.energy * 0.50f +
+                features.subBass * 0.10f +
+                features.bass * 0.15f +
+                features.mid * 0.15f +
+                features.treble * 0.10f,
+            )
 
-        lowLevel += (lowTarget - lowLevel) * min(1f, dt * (if (lowTarget > lowLevel) 10f else 3f))
-        midLevel += (midTarget - midLevel) * min(1f, dt * (if (midTarget > midLevel) 12f else 4f))
-        highLevel += (highTarget - highLevel) * min(1f, dt * (if (highTarget > highLevel) 15f else 6f))
-        loudness +=
-          (loudnessTarget - loudness) *
-            min(1f, dt * (if (loudnessTarget > loudness) 10f else 3.5f))
-        val volumeTarget = features.volumeScale.coerceIn(0f, 1f)
-        outputVolume +=
-          (volumeTarget - outputVolume) * min(1f, dt * 8f)
-        beatPulse *= exp(-6f * dt)
-        val beatActive = features.beat >= 0.5f
-        if (beatActive && !beatWasActive) {
-          beatPulse = 1f
-          lowPhase += 0.10f * outputVolume
-          midPhase += 0.16f * outputVolume
-          highPhase += 0.22f * outputVolume
+          lowLevel += (lowTarget - lowLevel) * min(1f, dt * (if (lowTarget > lowLevel) 10f else 3f))
+          midLevel += (midTarget - midLevel) * min(1f, dt * (if (midTarget > midLevel) 12f else 4f))
+          highLevel += (highTarget - highLevel) * min(1f, dt * (if (highTarget > highLevel) 15f else 6f))
+          loudness +=
+            (loudnessTarget - loudness) *
+              min(1f, dt * (if (loudnessTarget > loudness) 10f else 3.5f))
+          val volumeTarget = features.volumeScale.coerceIn(0f, 1f)
+          outputVolume +=
+            (volumeTarget - outputVolume) * min(1f, dt * 8f)
+          beatPulse *= exp(-6f * dt)
+          val beatActive = features.beat >= 0.5f
+          if (beatActive && !beatWasActive) {
+            beatPulse = 1f
+            lowPhase += 0.10f * outputVolume
+            midPhase += 0.16f * outputVolume
+            highPhase += 0.22f * outputVolume
+          }
+          beatWasActive = beatActive
+          lowPhase +=
+            dt * 1.15f * ribbonSpeedMultiplier(outputVolume * (loudness * 0.55f + lowLevel * 0.45f))
+          midPhase +=
+            dt * 2f * ribbonSpeedMultiplier(outputVolume * (loudness * 0.55f + midLevel * 0.45f))
+          highPhase +=
+            dt * 3.4f * ribbonSpeedMultiplier(outputVolume * (loudness * 0.55f + highLevel * 0.45f))
+          frameNanos = now
         }
-        beatWasActive = beatActive
-        lowPhase +=
-          dt * 1.15f * ribbonSpeedMultiplier(outputVolume * (loudness * 0.55f + lowLevel * 0.45f))
-        midPhase +=
-          dt * 2f * ribbonSpeedMultiplier(outputVolume * (loudness * 0.55f + midLevel * 0.45f))
-        highPhase +=
-          dt * 3.4f * ribbonSpeedMultiplier(outputVolume * (loudness * 0.55f + highLevel * 0.45f))
-        frameNanos = now
       }
     }
   }

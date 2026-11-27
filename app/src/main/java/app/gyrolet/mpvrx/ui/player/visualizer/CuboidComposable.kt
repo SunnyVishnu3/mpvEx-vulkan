@@ -32,6 +32,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.isActive
 import kotlin.math.cos
 import kotlin.math.max
@@ -186,21 +189,24 @@ internal fun CuboidOverlay(
   val state = remember { CuboidTunnelState() }
   val tones = remember(palette) { palette.toCuboidTones() }
   var frameTick by remember { mutableLongStateOf(0L) }
+  val lifecycleOwner = LocalLifecycleOwner.current
 
-  LaunchedEffect(isSheetOpen) {
+  LaunchedEffect(isSheetOpen, lifecycleOwner) {
     if (isSheetOpen) return@LaunchedEffect
-    var lastFrameNanos = 0L
-    while (isActive) {
-      withFrameNanos { now ->
-        val frameScale =
-          if (lastFrameNanos == 0L || now - lastFrameNanos > 250_000_000L) {
-            1f
-          } else {
-            (((now - lastFrameNanos) / 1_000_000_000f) * 60f).coerceIn(0f, 3f)
-          }
-        lastFrameNanos = now
-        state.advance(frameScale)
-        frameTick = now
+    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      var lastFrameNanos = 0L
+      while (isActive) {
+        withFrameNanos { now ->
+          val frameScale =
+            if (lastFrameNanos == 0L || now - lastFrameNanos > 250_000_000L) {
+              1f
+            } else {
+              (((now - lastFrameNanos) / 1_000_000_000f) * 60f).coerceIn(0f, 3f)
+            }
+          lastFrameNanos = now
+          state.advance(frameScale)
+          frameTick = now
+        }
       }
     }
   }

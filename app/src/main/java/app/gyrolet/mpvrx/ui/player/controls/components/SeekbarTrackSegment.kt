@@ -15,47 +15,98 @@ internal data class SeekbarTrackSegment(
 )
 
 /**
- * Splits a track around chapter boundaries and any extra visual gaps, merging
- * overlapping gaps so every seekbar style gets identical chapter geometry.
+ * Reusable scratch buffers for [seekbarTrackSegments] so per-frame Canvas redraws never allocate
+ * temporary gap lists, Pairs, or sorting arrays.
+ */
+internal class SeekbarSegmentScratch {
+  private val segments = ArrayList<SeekbarTrackSegment>(16)
+  private var gapStarts = FloatArray(16)
+  private var gapEnds = FloatArray(16)
+  private var gapCount = 0
+
+  fun clearGaps() {
+    gapCount = 0
+  }
+
+  fun addGap(start: Float, end: Float) {
+    if (gapCount == gapStarts.size) {
+      val nextCap = gapStarts.size * 2
+      gapStarts = gapStarts.copyOf(nextCap)
+      gapEnds = gapEnds.copyOf(nextCap)
+    }
+    gapStarts[gapCount] = start
+    gapEnds[gapCount] = end
+    gapCount++
+  }
+
+  fun buildSegments(trackWidth: Float): List<SeekbarTrackSegment> {
+    segments.clear()
+    if (trackWidth <= 0f) return segments
+    for (i in 1 until gapCount) {
+      val s = gapStarts[i]
+      val e = gapEnds[i]
+      var j = i - 1
+      while (j >= 0 && gapStarts[j] > s) {
+        gapStarts[j + 1] = gapStarts[j]
+        gapEnds[j + 1] = gapEnds[j]
+        j--
+      }
+      gapStarts[j + 1] = s
+      gapEnds[j + 1] = e
+    }
+    var cursor = 0f
+    for (i in 0 until gapCount) {
+      val gapStart = gapStarts[i]
+      val gapEnd = gapEnds[i]
+      if (gapStart > cursor) {
+        segments.add(SeekbarTrackSegment(cursor, gapStart))
+      }
+      if (gapEnd > cursor) {
+        cursor = gapEnd
+      }
+    }
+    if (cursor < trackWidth) {
+      segments.add(SeekbarTrackSegment(cursor, trackWidth))
+    }
+    return segments
+  }
+}
+
+/**
+ * Splits a track around chapter boundaries and an optional extra gap using reusable [scratch]
+ * buffers to avoid per-frame allocations inside seekbar Canvas draw blocks.
  */
 internal fun seekbarTrackSegments(
+  scratch: SeekbarSegmentScratch,
   chapterStarts: List<Float>,
   duration: Float,
   trackWidth: Float,
   chapterGapHalf: Float,
-  extraGaps: List<Pair<Float, Float>> = emptyList(),
+  extraGapStart: Float = Float.NaN,
+  extraGapEnd: Float = Float.NaN,
 ): List<SeekbarTrackSegment> {
-  if (trackWidth <= 0f) return emptyList()
+  if (trackWidth <= 0f) {
+    scratch.clearGaps()
+    return scratch.buildSegments(0f)
+  }
 
-  val gaps =
-    buildList {
-      if (duration > 0f) {
-        chapterStarts.forEach { chapterStart ->
-          if (!chapterStart.isFinite()) return@forEach
-          val center = (chapterStart / duration).coerceIn(0f, 1f) * trackWidth
-          if (center > chapterGapHalf && center < trackWidth - chapterGapHalf) {
-            add(center - chapterGapHalf to center + chapterGapHalf)
-          }
-        }
+  scratch.clearGaps()
+  if (duration > 0f) {
+    for (i in chapterStarts.indices) {
+      val chapterStart = chapterStarts[i]
+      if (!chapterStart.isFinite()) continue
+      val center = (chapterStart / duration).coerceIn(0f, 1f) * trackWidth
+      if (center > chapterGapHalf && center < trackWidth - chapterGapHalf) {
+        scratch.addGap(center - chapterGapHalf, center + chapterGapHalf)
       }
-      extraGaps.forEach { (start, end) ->
-        val safeStart = start.coerceIn(0f, trackWidth)
-        val safeEnd = end.coerceIn(0f, trackWidth)
-        if (safeEnd > safeStart) add(safeStart to safeEnd)
-      }
-    }.sortedBy(Pair<Float, Float>::first)
-
-  val segments = mutableListOf<SeekbarTrackSegment>()
-  var cursor = 0f
-  gaps.forEach { (gapStart, gapEnd) ->
-    if (gapStart > cursor) {
-      segments += SeekbarTrackSegment(cursor, gapStart)
     }
-    cursor = maxOf(cursor, gapEnd)
   }
-  if (cursor < trackWidth) {
-    segments += SeekbarTrackSegment(cursor, trackWidth)
+  if (extraGapStart.isFinite() && extraGapEnd.isFinite()) {
+    val safeStart = extraGapStart.coerceIn(0f, trackWidth)
+    val safeEnd = extraGapEnd.coerceIn(0f, trackWidth)
+    if (safeEnd > safeStart) {
+      scratch.addGap(safeStart, safeEnd)
+    }
   }
-
-  return segments
+  return scratch.buildSegments(trackWidth)
 }

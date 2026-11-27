@@ -118,16 +118,17 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
       value = loadedWallpaper
       initialWallpaperResolved = true
     }.value
-  val contentAlpha by animateFloatAsState(
+  val contentAlphaState = animateFloatAsState(
     targetValue = if (initialWallpaperResolved) 1f else 0f,
     animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
     label = "wallpaperContentAlpha",
   )
+  val recycleHandler = remember { Handler(Looper.getMainLooper()) }
   DisposableEffect(wallpaper) {
     val displayedWallpaper = wallpaper
     onDispose {
       if (displayedWallpaper != null) {
-        Handler(Looper.getMainLooper()).postDelayed(
+        recycleHandler.postDelayed(
           { if (!displayedWallpaper.isRecycled) displayedWallpaper.recycle() },
           WALLPAPER_RECYCLE_DELAY_MS,
         )
@@ -169,7 +170,7 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
         label = "wallpaperCrossfade",
       ) { bitmap ->
         if (bitmap != null) {
-          Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha }) {
+          Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlphaState.value }) {
             WallpaperImage(
               bitmap = bitmap,
               zoom = wallpaperZoom,
@@ -187,7 +188,7 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
         }
       }
       if (animationShown) {
-        Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha }) {
+        Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlphaState.value }) {
           AnimatedBackground(
             type = activeBackground.type,
             parallax = activeBackground.parallax,
@@ -201,7 +202,7 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
       LocalAppBackgroundBackdrop provides backgroundBackdrop,
       LocalLightTextOnWallpaper provides lightTextOnWallpaper,
     ) {
-      Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha }) {
+      Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlphaState.value }) {
         content()
       }
     }
@@ -225,10 +226,11 @@ fun WallpaperImage(
 ) {
   val safeBlur = blurRadius.coerceIn(0f, MAX_WALLPAPER_BLUR_DP)
   val safeAlpha = imageAlpha.coerceIn(0f, 1f)
+  val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
   Box(modifier = modifier.clipToBounds()) {
     if (scaleMode == WallpaperScaleMode.Fit) {
       Image(
-        bitmap = bitmap.asImageBitmap(),
+        bitmap = imageBitmap,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier =
@@ -242,7 +244,7 @@ fun WallpaperImage(
       )
     }
     Image(
-      bitmap = bitmap.asImageBitmap(),
+      bitmap = imageBitmap,
       contentDescription = null,
       contentScale = if (scaleMode == WallpaperScaleMode.Fit) ContentScale.Fit else ContentScale.Crop,
       modifier =

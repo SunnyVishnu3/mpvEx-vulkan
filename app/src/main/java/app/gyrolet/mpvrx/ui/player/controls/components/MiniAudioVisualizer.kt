@@ -1,18 +1,15 @@
 package app.gyrolet.mpvrx.ui.player.controls.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -20,10 +17,25 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+
+private val RESTING_HEIGHTS = floatArrayOf(0.30f, 0.65f, 0.25f, 0.45f)
+private val MIN_HEIGHTS = floatArrayOf(0.20f, 0.40f, 0.20f, 0.30f)
+private val MAX_HEIGHTS = floatArrayOf(0.95f, 1.00f, 0.85f, 0.75f)
+private val HALF_PERIODS_SEC = floatArrayOf(0.48f, 0.62f, 0.40f, 0.54f)
 
 /**
  * A sleek mini audio visualizer bar indicator that animates when playing
  * and pauses smoothly at resting height when playback is paused.
+ *
+ * All animation values are read exclusively inside the Draw phase ([Canvas]) so
+ * neither playback frames nor pause transitions trigger Compose recompositions.
  */
 @Composable
 fun MiniAudioVisualizer(
@@ -34,73 +46,46 @@ fun MiniAudioVisualizer(
   barWidth: Dp = 2.5.dp,
   barSpacing: Dp = 2.dp,
 ) {
-  val infiniteTransition = rememberInfiniteTransition(label = "mini_visualizer_bars")
+  val lifecycleOwner = LocalLifecycleOwner.current
+  val activeWeight = remember { Animatable(if (isPlaying) 1f else 0f) }
+  val phaseSeconds = remember { mutableFloatStateOf(0f) }
 
-  val bar1Target by if (isPlaying) {
-    infiniteTransition.animateFloat(
-      initialValue = 0.2f,
-      targetValue = 0.95f,
-      animationSpec = infiniteRepeatable(
-        animation = tween(durationMillis = 480, easing = LinearEasing),
-        repeatMode = RepeatMode.Reverse,
-      ),
-      label = "bar_1",
-    )
-  } else {
-    remember { mutableFloatStateOf(0.3f) }
-  }
+  LaunchedEffect(isPlaying, lifecycleOwner) {
+    if (!isPlaying) {
+      if (activeWeight.value != 0f) {
+        activeWeight.animateTo(
+          targetValue = 0f,
+          animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        )
+      }
+      return@LaunchedEffect
+    }
 
-  val bar2Target by if (isPlaying) {
-    infiniteTransition.animateFloat(
-      initialValue = 0.4f,
-      targetValue = 1.0f,
-      animationSpec = infiniteRepeatable(
-        animation = tween(durationMillis = 620, easing = LinearEasing),
-        repeatMode = RepeatMode.Reverse,
-      ),
-      label = "bar_2",
-    )
-  } else {
-    remember { mutableFloatStateOf(0.65f) }
-  }
-
-  val bar3Target by if (isPlaying) {
-    infiniteTransition.animateFloat(
-      initialValue = 0.2f,
-      targetValue = 0.85f,
-      animationSpec = infiniteRepeatable(
-        animation = tween(durationMillis = 400, easing = LinearEasing),
-        repeatMode = RepeatMode.Reverse,
-      ),
-      label = "bar_3",
-    )
-  } else {
-    remember { mutableFloatStateOf(0.25f) }
-  }
-
-  val bar4Target by if (isPlaying) {
-    infiniteTransition.animateFloat(
-      initialValue = 0.3f,
-      targetValue = 0.75f,
-      animationSpec = infiniteRepeatable(
-        animation = tween(durationMillis = 540, easing = LinearEasing),
-        repeatMode = RepeatMode.Reverse,
-      ),
-      label = "bar_4",
-    )
-  } else {
-    remember { mutableFloatStateOf(0.45f) }
-  }
-
-  // Phase deferral: Keep as State<Float> and remember the list, reading .value exclusively inside
-  // Canvas (Draw phase). This eliminates continuous 60-120fps recompositions and per-frame list allocations.
-  val bar1Height = animateFloatAsState(targetValue = bar1Target, label = "bar1_smooth")
-  val bar2Height = animateFloatAsState(targetValue = bar2Target, label = "bar2_smooth")
-  val bar3Height = animateFloatAsState(targetValue = bar3Target, label = "bar3_smooth")
-  val bar4Height = animateFloatAsState(targetValue = bar4Target, label = "bar4_smooth")
-
-  val anims = remember(bar1Height, bar2Height, bar3Height, bar4Height) {
-    listOf(bar1Height, bar2Height, bar3Height, bar4Height)
+    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      val weightJob =
+        launch {
+          if (activeWeight.value != 1f) {
+            activeWeight.animateTo(
+              targetValue = 1f,
+              animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            )
+          }
+        }
+      try {
+        var lastNanos = 0L
+        while (isActive) {
+          withFrameNanos { now ->
+            if (lastNanos != 0L) {
+              val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
+              phaseSeconds.floatValue += dt
+            }
+            lastNanos = now
+          }
+        }
+      } finally {
+        weightJob.cancel()
+      }
+    }
   }
 
   Canvas(modifier = modifier) {
@@ -110,9 +95,21 @@ fun MiniAudioVisualizer(
     val totalWidth = count * widthPx + (count - 1) * spacingPx
     val startX = (size.width - totalWidth) / 2f
     val cornerRadius = CornerRadius(widthPx / 2f, widthPx / 2f)
+    val weight = activeWeight.value
+    val t = phaseSeconds.floatValue
+    val pi = PI.toFloat()
 
     for (i in 0 until count) {
-      val barHeightFraction = anims[i % anims.size].value.coerceIn(0.15f, 1f)
+      val idx = i and 3
+      val resting = RESTING_HEIGHTS[idx]
+      val barHeightFraction =
+        if (weight <= 0f) {
+          resting
+        } else {
+          val wave = 0.5f - 0.5f * cos((t / HALF_PERIODS_SEC[idx]) * pi)
+          val active = MIN_HEIGHTS[idx] + (MAX_HEIGHTS[idx] - MIN_HEIGHTS[idx]) * wave
+          resting + (active - resting) * weight
+        }.coerceIn(0.15f, 1f)
       val barHeight = size.height * barHeightFraction
       val x = startX + i * (widthPx + spacingPx)
       val y = size.height - barHeight

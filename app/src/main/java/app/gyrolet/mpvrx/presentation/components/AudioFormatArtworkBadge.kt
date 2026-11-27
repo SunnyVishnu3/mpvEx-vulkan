@@ -14,12 +14,15 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -80,23 +83,30 @@ internal fun AudioFormatArtworkBadge(
     if (sheenProgress != null) {
       Modifier
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-          drawContent()
-          val bandWidth = maxOf(4.dp.toPx(), this.size.width * 0.22f)
-          val bandStart = sheenProgress.value * (this.size.width + bandWidth) - bandWidth
-          // SrcAtop keeps the silver sweep inside the SVG's painted pixels.
-          drawRect(
-            brush = Brush.horizontalGradient(
-              0f to Color.Transparent,
-              0.35f to audioLogoSilver.copy(alpha = 0.2f),
-              0.5f to audioLogoSilver.copy(alpha = 0.9f),
-              0.65f to audioLogoSilver.copy(alpha = 0.2f),
-              1f to Color.Transparent,
-              startX = bandStart,
-              endX = bandStart + bandWidth,
-            ),
-            blendMode = BlendMode.SrcAtop,
+        .drawWithCache {
+          val bandWidth = maxOf(4.dp.toPx(), size.width * 0.22f)
+          val sweepBrush = Brush.horizontalGradient(
+            0f to Color.Transparent,
+            0.35f to audioLogoSilver.copy(alpha = 0.2f),
+            0.5f to audioLogoSilver.copy(alpha = 0.9f),
+            0.65f to audioLogoSilver.copy(alpha = 0.2f),
+            1f to Color.Transparent,
+            startX = 0f,
+            endX = bandWidth,
           )
+          onDrawWithContent {
+            drawContent()
+            val bandStart = sheenProgress.value * (size.width + bandWidth) - bandWidth
+            // SrcAtop keeps the silver sweep inside the SVG's painted pixels without reallocating brushes per frame.
+            translate(left = bandStart, top = 0f) {
+              drawRect(
+                brush = sweepBrush,
+                topLeft = Offset.Zero,
+                size = Size(bandWidth, size.height),
+                blendMode = BlendMode.SrcAtop,
+              )
+            }
+          }
         }
     } else {
       Modifier

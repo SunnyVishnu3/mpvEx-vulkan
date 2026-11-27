@@ -3288,11 +3288,17 @@ fun restartFromBeginning() {
     val isPowerSaveMode: Boolean,
   )
 
+  private val batteryManager by lazy {
+    appContext.applicationContext.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+  }
+  private val powerManager by lazy {
+    appContext.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+  }
+  private val batteryChangedFilter by lazy { IntentFilter(Intent.ACTION_BATTERY_CHANGED) }
+
   private fun readAndroidBatteryState(context: Context): AndroidBatteryState {
-    val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     val isPowerSaveMode = powerManager?.isPowerSaveMode ?: false
-    val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val batteryIntent = context.registerReceiver(null, batteryChangedFilter)
     val intentLevel = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
     val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
     val propertyLevel =

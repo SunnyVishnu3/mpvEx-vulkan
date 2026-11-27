@@ -3214,12 +3214,13 @@ private fun UpNextPlaylistContent(
 
   if (playbackState.currentItem?.audiobook != null) {
     val chapters by viewModel.playbackChapters.collectAsStateWithLifecycle()
-    val filePosition by viewModel.precisePosition.collectAsStateWithLifecycle()
+    val filePositionState = viewModel.precisePosition.collectAsStateWithLifecycle()
     val activeBook by app.gyrolet.mpvrx.ui.player.AudiobookPlayback.book.collectAsStateWithLifecycle()
     val currentItem = playbackState.currentItem
     val audiobook = activeBook?.takeIf { it.book.id == currentItem?.audiobook?.bookId }
-    val currentChapterIndex by remember(currentItem?.audiobook, chapters, audiobook?.tracks, filePosition) {
+    val currentChapterIndex by remember(currentItem?.audiobook, chapters, audiobook) {
       derivedStateOf {
+        val filePosition = filePositionState.value
         val seconds = currentItem?.audiobook?.let { info -> audiobook?.positionInBook(info.trackId, (filePosition * 1000).toLong())?.div(1000f) }
           ?: filePosition
         chapters.indexOfLast { it.start <= seconds }

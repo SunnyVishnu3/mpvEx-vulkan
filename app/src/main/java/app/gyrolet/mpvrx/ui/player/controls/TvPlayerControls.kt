@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -184,19 +185,25 @@ internal fun TvPlayerControls(
       modifier = Modifier.fillMaxSize(),
     ) {
       Box(Modifier.fillMaxSize()) {
+        val topScrimBrush = remember {
+          Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent))
+        }
+        val bottomScrimBrush = remember {
+          Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))
+        }
         Box(
           Modifier
             .fillMaxWidth()
             .height(TvPlayerDefaults.TopScrimHeight)
             .align(Alignment.TopCenter)
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent))),
+            .background(topScrimBrush),
         )
         Box(
           Modifier
             .fillMaxWidth()
             .height(TvPlayerDefaults.BottomScrimHeight)
             .align(Alignment.BottomCenter)
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))),
+            .background(bottomScrimBrush),
         )
 
         TvPlayerTopBar(
@@ -519,7 +526,11 @@ private fun TvTimeRow(
   positionState: State<Float>,
   durationSeconds: Float,
 ) {
-  val position = positionState.value
+  // Format displays whole seconds; quantize via derivedStateOf so sub-second polls do not recompose text.
+  val quantizedSeconds by remember(positionState) {
+    derivedStateOf { positionState.value.takeIf { it.isFinite() }?.coerceAtLeast(0f)?.toInt() ?: 0 }
+  }
+  val position = quantizedSeconds.toFloat()
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text(
       text = formatTvTime(position),

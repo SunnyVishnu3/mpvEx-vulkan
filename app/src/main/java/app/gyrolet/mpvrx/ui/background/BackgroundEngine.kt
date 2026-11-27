@@ -17,9 +17,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -51,12 +54,71 @@ internal class BackdropPalette(
   val ink: Color,
   val isDark: Boolean,
 ) {
+  private val glowBrushes: Array<Brush> by lazy(LazyThreadSafetyMode.NONE) {
+    Array(3) { i ->
+      Brush.radialGradient(
+        listOf(accent(i), Color.Transparent),
+        center = Offset.Zero,
+        radius = 1f,
+      )
+    }
+  }
+
+  private val lavaBrushes: Array<Brush> by lazy(LazyThreadSafetyMode.NONE) {
+    Array(3) { i ->
+      val color = accent(i)
+      Brush.radialGradient(
+        0f to color.copy(alpha = 0.42f),
+        0.42f to color.copy(alpha = 0.28f),
+        0.78f to color.copy(alpha = 0.08f),
+        1f to Color.Transparent,
+        center = Offset.Zero,
+        radius = 1f,
+      )
+    }
+  }
+
+  private val bokehBrushes: Array<Brush> by lazy(LazyThreadSafetyMode.NONE) {
+    Array(3) { i ->
+      val color = accent(i)
+      Brush.radialGradient(
+        colorStops = arrayOf(
+          0f to color.copy(alpha = 0.035f),
+          0.66f to color.copy(alpha = 0.075f),
+          1f to color.copy(alpha = 0.20f),
+        ),
+        center = Offset.Zero,
+        radius = 1f,
+      )
+    }
+  }
+
+  private val bubbleBrushes: Array<Brush> by lazy(LazyThreadSafetyMode.NONE) {
+    Array(3) { i ->
+      val color = accent(i)
+      Brush.radialGradient(
+        colorStops = arrayOf(
+          0f to Color.Transparent,
+          0.7f to color.copy(alpha = 0.05f),
+          1f to color.copy(alpha = 0.22f),
+        ),
+        center = Offset.Zero,
+        radius = 1f,
+      )
+    }
+  }
+
   fun accent(i: Int): Color =
     when (((i % 3) + 3) % 3) {
       0 -> primary
       1 -> secondary
       else -> tertiary
     }
+
+  fun glowBrush(i: Int): Brush = glowBrushes[((i % 3) + 3) % 3]
+  fun lavaBrush(i: Int): Brush = lavaBrushes[((i % 3) + 3) % 3]
+  fun bokehBrush(i: Int): Brush = bokehBrushes[((i % 3) + 3) % 3]
+  fun bubbleBrush(i: Int): Brush = bubbleBrushes[((i % 3) + 3) % 3]
 }
 
 @Composable
@@ -208,6 +270,44 @@ internal class BackdropDrawingState {
   val starX = FloatArray(CONSTELLATION_STARS)
   val starY = FloatArray(CONSTELLATION_STARS)
   val starVisibility = FloatArray(CONSTELLATION_STARS)
+  private var cachedAuroraWidth = -1f
+  private var cachedAuroraPalette: BackdropPalette? = null
+  private val auroraRibbonBrushes = arrayOfNulls<Brush>(4)
+
+  fun auroraBrushes(width: Float, palette: BackdropPalette): Array<Brush?> {
+    if (cachedAuroraWidth != width || cachedAuroraPalette !== palette) {
+      cachedAuroraWidth = width
+      cachedAuroraPalette = palette
+      for (ribbon in 0 until 4) {
+        val color = palette.accent(ribbon)
+        auroraRibbonBrushes[ribbon] = Brush.horizontalGradient(
+          0f to Color.Transparent,
+          0.25f to color.copy(alpha = 0.28f),
+          0.65f to palette.accent(ribbon + 1).copy(alpha = 0.24f),
+          1f to Color.Transparent,
+          startX = 0f,
+          endX = width,
+        )
+      }
+    }
+    return auroraRibbonBrushes
+  }
+}
+
+/** Draws a unit-radius (r = 1, centered at origin) radial brush scaled to any screen size without shader reallocations. */
+internal fun DrawScope.drawUnitBrushCircle(
+  brush: Brush,
+  center: Offset,
+  radiusX: Float,
+  radiusY: Float = radiusX,
+  alpha: Float = 1f,
+) {
+  if (radiusX <= 0f || radiusY <= 0f || alpha <= 0f) return
+  translate(left = center.x, top = center.y) {
+    scale(scaleX = radiusX, scaleY = radiusY, pivot = Offset.Zero) {
+      drawCircle(brush = brush, radius = 1f, center = Offset.Zero, alpha = alpha)
+    }
+  }
 }
 
 internal const val CONSTELLATION_STARS = 34
@@ -230,7 +330,7 @@ internal fun DrawScope.drawBackdrop(
     BackgroundType.GRID -> drawGrid(t, tilt, p)
     BackgroundType.PARTICLES -> drawParticles(t, tilt, p)
     BackgroundType.LAVA -> drawLava(t, tilt, p)
-    BackgroundType.AURORA -> drawAurora(t, tilt, p, drawing.path)
+    BackgroundType.AURORA -> drawAurora(t, tilt, p, drawing)
     BackgroundType.FIREFLIES -> drawFireflies(t, tilt, p)
     BackgroundType.RAIN -> drawRain(t, tilt, p)
     BackgroundType.BOKEH -> drawBokeh(t, tilt, p)

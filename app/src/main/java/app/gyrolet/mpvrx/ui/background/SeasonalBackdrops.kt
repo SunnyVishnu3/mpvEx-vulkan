@@ -33,25 +33,32 @@ private val HalloweenOrange = Color(0xFFFF7A18)
 private val HalloweenPurple = Color(0xFF8A4DFF)
 private val MoonTone = Color(0xFFFFE3A3)
 
+private val HalloweenPurpleGlow by lazy {
+  Brush.radialGradient(listOf(HalloweenPurple, Color.Transparent), center = Offset.Zero, radius = 1f)
+}
+private val HalloweenOrangeGlow by lazy {
+  Brush.radialGradient(listOf(HalloweenOrange, Color.Transparent), center = Offset.Zero, radius = 1f)
+}
+private val MoonGlow by lazy {
+  Brush.radialGradient(listOf(MoonTone, Color.Transparent), center = Offset.Zero, radius = 1f)
+}
+private val WinterIceGlow by lazy {
+  Brush.radialGradient(listOf(Color(0xFF6EC1FF), Color.Transparent), center = Offset.Zero, radius = 1f)
+}
+
 /** Purple night with a low orange glow, a big moon, drifting fog, flapping bats and rising embers. */
 internal fun DrawScope.drawHalloween(t: Float, tilt: Offset, p: BackdropPalette, path: Path) {
   val w = size.width
   val h = size.height
   val base = min(w, h)
 
-  drawRect(
-    brush = Brush.radialGradient(listOf(HalloweenPurple.copy(alpha = 0.16f), Color.Transparent), center = Offset(w * 0.5f, 0f), radius = h * 0.75f),
-    size = size,
-  )
-  drawRect(
-    brush = Brush.radialGradient(listOf(HalloweenOrange.copy(alpha = 0.20f), Color.Transparent), center = Offset(w * 0.5f, h * 1.02f), radius = h * 0.6f),
-    size = size,
-  )
+  drawUnitBrushCircle(HalloweenPurpleGlow, center = Offset(w * 0.5f, 0f), radiusX = h * 0.75f, alpha = 0.16f)
+  drawUnitBrushCircle(HalloweenOrangeGlow, center = Offset(w * 0.5f, h * 1.02f), radiusX = h * 0.6f, alpha = 0.20f)
 
   // Moon
   val moon = Offset(w * 0.76f + tilt.x * 8.dp.toPx(), h * 0.15f + tilt.y * 8.dp.toPx())
   val mr = base * 0.10f
-  drawCircle(Brush.radialGradient(listOf(MoonTone.copy(alpha = 0.28f), Color.Transparent), center = moon, radius = mr * 3.2f), radius = mr * 3.2f, center = moon)
+  drawUnitBrushCircle(MoonGlow, center = moon, radiusX = mr * 3.2f, alpha = 0.28f)
   drawCircle(MoonTone.copy(alpha = 0.70f), radius = mr, center = moon)
   drawCircle(Color(0xFFB98F3A).copy(alpha = 0.18f), radius = mr * 0.22f, center = moon + Offset(-mr * 0.35f, -mr * 0.2f))
   drawCircle(Color(0xFFB98F3A).copy(alpha = 0.14f), radius = mr * 0.15f, center = moon + Offset(mr * 0.3f, mr * 0.35f))
@@ -63,11 +70,7 @@ internal fun DrawScope.drawHalloween(t: Float, tilt: Offset, p: BackdropPalette,
     val x = w * (phase * 1.8f - 0.4f)
     val c = Offset(x + tilt.x * 6.dp.toPx(), h * (0.62f + 0.12f * k) + sin(t * 0.12f + k) * 12.dp.toPx())
     val rr = w * 0.65f
-    drawCircle(
-      Brush.radialGradient(listOf(HalloweenPurple.copy(alpha = 0.10f * fade), Color.Transparent), center = c, radius = rr),
-      radius = rr,
-      center = c,
-    )
+    drawUnitBrushCircle(HalloweenPurpleGlow, center = c, radiusX = rr, alpha = 0.10f * fade)
   }
 
   // Bats
@@ -110,6 +113,11 @@ internal fun DrawScope.drawHalloween(t: Float, tilt: Offset, p: BackdropPalette,
 
 private val FireworkPalette =
   listOf(Color(0xFFFF5E7E), Color(0xFFFFC857), Color(0xFF6BE0FF), Color(0xFFA98BFF), Color(0xFF7DFFB3), Color(0xFFFF8F4D))
+private val FireworkGlows by lazy {
+  Array(FireworkPalette.size) { idx ->
+    Brush.radialGradient(listOf(FireworkPalette[idx], Color.Transparent), center = Offset.Zero, radius = 1f)
+  }
+}
 
 private const val FW_SLOT = 2.4f
 private const val FW_RISE = 0.8f
@@ -133,16 +141,25 @@ internal fun DrawScope.drawFireworks(t: Float, tilt: Offset, p: BackdropPalette)
     if (age < 0f) continue
     val cx = w * (0.14f + 0.72f * hash01(k, 1)) + tilt.x * 14.dp.toPx()
     val cy = h * (0.14f + 0.36f * hash01(k, 2)) + tilt.y * 14.dp.toPx()
-    val color = FireworkPalette[(hash01(k, 3) * FireworkPalette.size).toInt().coerceIn(0, FireworkPalette.size - 1)]
+    val colorIdx = (hash01(k, 3) * FireworkPalette.size).toInt().coerceIn(0, FireworkPalette.size - 1)
+    val color = FireworkPalette[colorIdx]
 
     if (age < FW_RISE) {
       // Rocket: a short bright streak climbing from the bottom to the burst point
       val u = age / FW_RISE
       val e = 1f - (1f - u) * (1f - u)
       val y = h + (cy - h) * e
+      val streak = 36.dp.toPx()
       drawLine(
-        Brush.verticalGradient(listOf(color.copy(alpha = 0.9f), Color.Transparent), startY = y, endY = y + 36.dp.toPx()),
-        start = Offset(cx, y + 36.dp.toPx()),
+        color = color.copy(alpha = 0.30f),
+        start = Offset(cx, y + streak),
+        end = Offset(cx, y + streak * 0.45f),
+        strokeWidth = 1.4.dp.toPx(),
+        cap = StrokeCap.Round,
+      )
+      drawLine(
+        color = color.copy(alpha = 0.9f),
+        start = Offset(cx, y + streak * 0.45f),
         end = Offset(cx, y),
         strokeWidth = 2.dp.toPx(),
         cap = StrokeCap.Round,
@@ -155,11 +172,7 @@ internal fun DrawScope.drawFireworks(t: Float, tilt: Offset, p: BackdropPalette)
     val life = a / FW_BURST
     if (a < 0.32f) {
       val flash = 1f - a / 0.32f
-      drawCircle(
-        Brush.radialGradient(listOf(color.copy(alpha = 0.20f * flash * flash), Color.Transparent), center = Offset(cx, cy), radius = base * 0.30f),
-        radius = base * 0.30f,
-        center = Offset(cx, cy),
-      )
+      drawUnitBrushCircle(FireworkGlows[colorIdx], center = Offset(cx, cy), radiusX = base * 0.30f, alpha = 0.20f * flash * flash)
     }
     val gravity = base * 0.035f
     val sparks = backdropCount(FW_SPARKS, minimum = 22, maximum = 46)
@@ -183,10 +196,7 @@ private val BulbColors = listOf(Color(0xFFFF4D4D), Color(0xFFFFC83D), Color(0xFF
 internal fun DrawScope.drawWinter(t: Float, tilt: Offset, p: BackdropPalette, path: Path) {
   val w = size.width
   val h = size.height
-  drawRect(
-    brush = Brush.radialGradient(listOf(Color(0xFF6EC1FF).copy(alpha = 0.14f), Color.Transparent), center = Offset(w * 0.5f, h * 1.05f), radius = h * 0.55f),
-    size = size,
-  )
+  drawUnitBrushCircle(WinterIceGlow, center = Offset(w * 0.5f, h * 1.05f), radiusX = h * 0.55f, alpha = 0.14f)
   drawSnow(t, tilt, p, intensity = 0.9f)
 
   // Two garlands, the second shifted so the swags interleave
@@ -220,7 +230,11 @@ internal fun DrawScope.drawWinter(t: Float, tilt: Offset, p: BackdropPalette, pa
 
 private val Gold = Color(0xFFFFC857)
 private val Flame = Color(0xFFFF8A1F)
+private val FlameCore = Color(0xFFFFF2B0)
 private val ClayBowl = Color(0xFFC2570C)
+private val DiwaliFlameGlow by lazy {
+  Brush.radialGradient(listOf(Flame, Color.Transparent), center = Offset.Zero, radius = 1f)
+}
 
 /** A turning gold mandala, a row of flickering diyas along the bottom and sparks drifting up. */
 internal fun DrawScope.drawDiwali(t: Float, tilt: Offset, p: BackdropPalette, path: Path) {
@@ -228,10 +242,7 @@ internal fun DrawScope.drawDiwali(t: Float, tilt: Offset, p: BackdropPalette, pa
   val h = size.height
   val base = min(w, h)
 
-  drawRect(
-    brush = Brush.radialGradient(listOf(Flame.copy(alpha = 0.20f), Color.Transparent), center = Offset(w * 0.5f, h * 1.04f), radius = h * 0.70f),
-    size = size,
-  )
+  drawUnitBrushCircle(DiwaliFlameGlow, center = Offset(w * 0.5f, h * 1.04f), radiusX = h * 0.70f, alpha = 0.20f)
 
   // Mandala: two rings of petals turning in opposite directions
   val mc = Offset(w * 0.5f + tilt.x * 10.dp.toPx(), h * 0.36f + tilt.y * 10.dp.toPx())
@@ -273,11 +284,7 @@ internal fun DrawScope.drawDiwali(t: Float, tilt: Offset, p: BackdropPalette, pa
     val sway = sin(t * 3.2f + k) * s * 0.10f
     val fh = s * 1.05f * flick
     val fw = s * 0.30f
-    drawCircle(
-      Brush.radialGradient(listOf(Flame.copy(alpha = 0.32f * flick), Color.Transparent), center = Offset(x, y - s * 0.5f), radius = s * 3.4f),
-      radius = s * 3.4f,
-      center = Offset(x, y - s * 0.5f),
-    )
+    drawUnitBrushCircle(DiwaliFlameGlow, center = Offset(x, y - s * 0.5f), radiusX = s * 3.4f, alpha = 0.32f * flick)
     translate(left = x, top = y) {
       val bowl = path.apply {
         rewind()
@@ -295,7 +302,17 @@ internal fun DrawScope.drawDiwali(t: Float, tilt: Offset, p: BackdropPalette, pa
         cubicTo(-fw * 0.9f, -s * 0.05f, -fw + sway * 0.5f, -fh * 0.45f, sway, -fh)
         close()
       }
-      drawPath(flame, Brush.verticalGradient(listOf(Color(0xFFFFF2B0), Flame), startY = -fh, endY = 0f))
+      drawPath(flame, Flame)
+      val innerH = fh * 0.58f
+      val innerW = fw * 0.55f
+      val innerFlame = path.apply {
+        rewind()
+        moveTo(sway * 0.6f, -innerH)
+        cubicTo(innerW + sway * 0.3f, -innerH * 0.45f, innerW * 0.9f, -s * 0.05f, 0f, -s * 0.05f)
+        cubicTo(-innerW * 0.9f, -s * 0.05f, -innerW + sway * 0.3f, -innerH * 0.45f, sway * 0.6f, -innerH)
+        close()
+      }
+      drawPath(innerFlame, FlameCore)
     }
   }
 }
@@ -304,6 +321,16 @@ internal fun DrawScope.drawDiwali(t: Float, tilt: Offset, p: BackdropPalette, pa
 
 private val GulalPalette =
   listOf(Color(0xFFFF1F8E), Color(0xFFFFD400), Color(0xFF00C2FF), Color(0xFF3DDC84), Color(0xFFFF7A00), Color(0xFF8E44FF))
+private val HoliGlows by lazy {
+  Array(GulalPalette.size) { idx ->
+    val color = GulalPalette[idx]
+    Brush.radialGradient(
+      listOf(color, color.copy(alpha = 0.4f), Color.Transparent),
+      center = Offset.Zero,
+      radius = 1f,
+    )
+  }
+}
 
 private const val HOLI_SLOT = 2f
 private const val HOLI_LIFE = 5.6f
@@ -322,19 +349,11 @@ internal fun DrawScope.drawHoli(t: Float, tilt: Offset, p: BackdropPalette) {
     val x = age / HOLI_LIFE
     val grow = 1f - (1f - x).pow(3f)
     val c = Offset(w * (0.12f + 0.76f * hash01(k, 1)), h * (0.12f + 0.76f * hash01(k, 2)) - base * x * 0.08f) + shift
-    val color = GulalPalette[(hash01(k, 3) * GulalPalette.size).toInt().coerceIn(0, GulalPalette.size - 1)]
+    val colorIdx = (hash01(k, 3) * GulalPalette.size).toInt().coerceIn(0, GulalPalette.size - 1)
+    val color = GulalPalette[colorIdx]
     val radius = base * (0.10f + 0.34f * grow)
     val alpha = 0.40f * (1f - x).pow(1.2f) * smoothstep(0f, 0.06f, x)
-    val rimColor = lerp(color, GulalPalette[Math.floorMod(k, GulalPalette.size)], 0.25f)
-    drawCircle(
-      Brush.radialGradient(
-        listOf(color.copy(alpha = alpha), rimColor.copy(alpha = alpha * 0.4f), Color.Transparent),
-        center = c,
-        radius = radius,
-      ),
-      radius = radius,
-      center = c,
-    )
+    drawUnitBrushCircle(HoliGlows[colorIdx], center = c, radiusX = radius, alpha = alpha)
     // Grains thrown outwards
     for (i in 0 until backdropCount(26, minimum = 16, maximum = 34)) {
       val ang = hash01(i, k + 5) * TAU

@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -347,7 +348,7 @@ private fun AudioWaveformScope(
   val unavailableMessage = stringResource(R.string.scopes_audio_unavailable)
   val path by PlaybackSession.propString["path"].collectAsState()
   val streamPath by PlaybackSession.propString["stream-open-filename"].collectAsState()
-  val precisePosition by viewModel.precisePosition.collectAsState()
+  val precisePositionState = viewModel.precisePosition.collectAsState()
   val selectedTrack = audioTracks.firstOrNull(TrackNode::isSelected)
   val source =
     when {
@@ -435,33 +436,64 @@ private fun AudioWaveformScope(
               index / max(1f, waveform.channels.lastIndex.toFloat()),
             )
           Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            // Cache the heavy 1,536-column waveform Path per layout size; only the lightweight
+            // playhead Canvas invalidates Draw when precisePosition updates.
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                  val centerY = size.height / 2f
+                  val columns = minOf(channel.minimum.size, channel.maximum.size)
+                  val cachedPath =
+                    if (columns > 1) {
+                      Path().apply {
+                        for (column in 0 until columns) {
+                          val x = column * size.width / (columns - 1)
+                          val y = centerY - channel.maximum[column] * centerY * 0.92f
+                          if (column == 0) moveTo(x, y) else lineTo(x, y)
+                        }
+                        for (column in columns - 1 downTo 0) {
+                          val x = column * size.width / (columns - 1)
+                          val y = centerY - channel.minimum[column] * centerY * 0.92f
+                          lineTo(x, y)
+                        }
+                        close()
+                      }
+                    } else {
+                      null
+                    }
+                  val fillColor = channelColor.copy(alpha = 0.74f)
+                  val centerLineColor = Color.White.copy(alpha = 0.14f)
+                  val dividerColor = Color.White.copy(alpha = 0.18f)
+                  val isNotLast = index < waveform.channels.lastIndex
+                  val stroke1dp = 1.dp.toPx()
+                  val dividerY = size.height - 0.5.dp.toPx()
+                  onDrawBehind {
+                    drawLine(
+                      color = centerLineColor,
+                      start = Offset(0f, centerY),
+                      end = Offset(size.width, centerY),
+                      strokeWidth = stroke1dp,
+                    )
+                    if (cachedPath != null) {
+                      drawPath(cachedPath, color = fillColor)
+                    }
+                    if (isNotLast) {
+                      drawLine(
+                        color = dividerColor,
+                        start = Offset(0f, dividerY),
+                        end = Offset(size.width, dividerY),
+                        strokeWidth = stroke1dp,
+                      )
+                    }
+                  }
+                },
+            )
             Canvas(modifier = Modifier.fillMaxSize()) {
-              val centerY = size.height / 2f
-              drawLine(
-                color = Color.White.copy(alpha = 0.14f),
-                start = Offset(0f, centerY),
-                end = Offset(size.width, centerY),
-                strokeWidth = 1.dp.toPx(),
-              )
-              val columns = minOf(channel.minimum.size, channel.maximum.size)
-              if (columns > 1) {
-                val path = Path()
-                for (column in 0 until columns) {
-                  val x = column * size.width / (columns - 1)
-                  val y = centerY - channel.maximum[column] * centerY * 0.92f
-                  if (column == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                for (column in columns - 1 downTo 0) {
-                  val x = column * size.width / (columns - 1)
-                  val y = centerY - channel.minimum[column] * centerY * 0.92f
-                  path.lineTo(x, y)
-                }
-                path.close()
-                drawPath(path, color = channelColor.copy(alpha = 0.74f))
-              }
+              val pos = precisePositionState.value
               val positionFraction =
                 if (waveform.durationSeconds > 0f) {
-                  (precisePosition / waveform.durationSeconds).coerceIn(0f, 1f)
+                  (pos / waveform.durationSeconds).coerceIn(0f, 1f)
                 } else {
                   0f
                 }
@@ -472,14 +504,6 @@ private fun AudioWaveformScope(
                 end = Offset(playheadX, size.height),
                 strokeWidth = 1.5.dp.toPx(),
               )
-              if (index < waveform.channels.lastIndex) {
-                drawLine(
-                  color = Color.White.copy(alpha = 0.18f),
-                  start = Offset(0f, size.height - 0.5.dp.toPx()),
-                  end = Offset(size.width, size.height - 0.5.dp.toPx()),
-                  strokeWidth = 1.dp.toPx(),
-                )
-              }
             }
             Text(
               text = channel.label,

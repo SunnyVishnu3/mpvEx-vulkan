@@ -32,7 +32,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -99,11 +101,23 @@ internal fun PersistentStatusHud(
   val safeAreaWindow by preferences.safeAreaWindow.collectAsState()
   val clockFormat by preferences.clockFormat.collectAsState()
   val television = isTelevision()
-  val slots = listOf(left, center, right)
-  val needsProgress = showProgressLine || !television || PersistentStatusSlot.PlaybackProgress in slots
-  val playbackPosition = if (needsProgress) viewModel.precisePosition.collectAsState().value else 0f
-  val battery = if (television) 0 else rememberHudBatteryLevel()
-  val needsClock = !television || PersistentStatusSlot.CurrentTime in slots || (needsProgress && preferFinishTime)
+  val needsRowProgress =
+    left == PersistentStatusSlot.PlaybackProgress ||
+      center == PersistentStatusSlot.PlaybackProgress ||
+      right == PersistentStatusSlot.PlaybackProgress
+  val needsProgress = showProgressLine || needsRowProgress
+  val positionState = if (needsProgress) viewModel.precisePosition.collectAsState() else null
+  val needsBattery =
+    !television &&
+      (left == PersistentStatusSlot.BatteryStatus ||
+        center == PersistentStatusSlot.BatteryStatus ||
+        right == PersistentStatusSlot.BatteryStatus)
+  val battery = if (needsBattery) rememberHudBatteryLevel() else 0
+  val needsClock =
+    left == PersistentStatusSlot.CurrentTime ||
+      center == PersistentStatusSlot.CurrentTime ||
+      right == PersistentStatusSlot.CurrentTime ||
+      (needsRowProgress && preferFinishTime)
   val now = if (needsClock) rememberHudClock() else 0L
 
   Box(modifier.fillMaxSize()) {
@@ -115,14 +129,17 @@ internal fun PersistentStatusHud(
     val hudInsets = if (portraitTop) {
       WindowInsets.displayCutout.union(WindowInsets.statusBarsIgnoringVisibility)
     } else WindowInsets.displayCutout
-    PersistentStatusHudRow(
+    // Isolate second-granularity recompositions to the row alone so the outer HUD box,
+    // WindowInsets calculations, and bottom progress Canvas never recompose on sub-second ticks.
+    PersistentStatusHudRowHost(
       leftSlot = left,
       centerSlot = center,
       rightSlot = right,
       preferFinishTime = preferFinishTime,
       showSpeed = showSpeed,
       microBattery = microBattery,
-      positionSeconds = playbackPosition,
+      needsRowProgress = needsRowProgress,
+      positionState = positionState,
       durationSeconds = durationSeconds,
       playbackSpeed = playbackSpeed,
       batteryLevel = battery,
@@ -146,7 +163,7 @@ internal fun PersistentStatusHud(
     )
     if (showProgressLine) {
       PersistentPlaybackProgressLine(
-        positionSeconds = playbackPosition,
+        positionProvider = { positionState?.value ?: 0f },
         durationSeconds = durationSeconds,
         modifier = Modifier.align(Alignment.BottomCenter),
       )
@@ -155,25 +172,98 @@ internal fun PersistentStatusHud(
 }
 
 @Composable
+private fun PersistentStatusHudRowHost(
+  leftSlot: PersistentStatusSlot,
+  centerSlot: PersistentStatusSlot,
+  rightSlot: PersistentStatusSlot,
+  preferFinishTime: Boolean,
+  showSpeed: Boolean,
+  microBattery: Boolean,
+  needsRowProgress: Boolean,
+  positionState: State<Float>?,
+  durationSeconds: Float,
+  playbackSpeed: Float,
+  batteryLevel: Int,
+  nowMillis: Long,
+  clockFormat: PlayerClockFormat,
+  modifier: Modifier = Modifier,
+) {
+  val quantizedSeconds by remember(positionState, needsRowProgress) {
+    derivedStateOf {
+      if (needsRowProgress && positionState != null) {
+        positionState.value.takeIf { it.isFinite() }?.coerceAtLeast(0f)?.toInt() ?: 0
+      } else {
+        0
+      }
+    }
+  }
+  PersistentStatusHudRow(
+    leftSlot = leftSlot,
+    centerSlot = centerSlot,
+    rightSlot = rightSlot,
+    preferFinishTime = preferFinishTime,
+    showSpeed = showSpeed,
+    microBattery = microBattery,
+    positionSeconds = quantizedSeconds.toFloat(),
+    durationSeconds = durationSeconds,
+    playbackSpeed = playbackSpeed,
+    batteryLevel = batteryLevel,
+    nowMillis = nowMillis,
+    clockFormat = clockFormat,
+    modifier = modifier,
+  )
+}
+
+@Composable
 internal fun PersistentPlaybackProgressLine(
   positionSeconds: Float,
   durationSeconds: Float,
   modifier: Modifier = Modifier,
 ) {
+  PersistentPlaybackProgressLine(
+    positionProvider = { positionSeconds },
+    durationSeconds = durationSeconds,
+    modifier = modifier,
+  )
+}
+
+private val PersistentProgressTrackColor = Color.White.copy(alpha = 0.2f)
+
+@Composable
+internal fun PersistentPlaybackProgressLine(
+  positionProvider: () -> Float,
+  durationSeconds: Float,
+  modifier: Modifier = Modifier,
+) {
   val validDuration = durationSeconds.isFinite() && durationSeconds > 0f
-  val progress =
-    if (validDuration && positionSeconds.isFinite()) (positionSeconds / durationSeconds).coerceIn(0f, 1f)
-    else 0f
+  val quantizedPercent by remember(positionProvider, durationSeconds, validDuration) {
+    derivedStateOf {
+      if (!validDuration) {
+        0f
+      } else {
+        val pos = positionProvider()
+        if (pos.isFinite()) {
+          ((pos / durationSeconds).coerceIn(0f, 1f) * 100f).toInt() / 100f
+        } else {
+          0f
+        }
+      }
+    }
+  }
   val color = MaterialTheme.colorScheme.primary
   val label = stringResource(R.string.pref_persistent_status_progress)
   Canvas(
     modifier.fillMaxWidth().height(2.dp).semantics {
       contentDescription = label
       progressBarRangeInfo =
-        if (validDuration) ProgressBarRangeInfo(progress, 0f..1f) else ProgressBarRangeInfo.Indeterminate
+        if (validDuration) ProgressBarRangeInfo(quantizedPercent, 0f..1f) else ProgressBarRangeInfo.Indeterminate
     },
   ) {
-    drawRect(Color.White.copy(alpha = 0.2f))
+    val currentPos = positionProvider()
+    val progress =
+      if (validDuration && currentPos.isFinite()) (currentPos / durationSeconds).coerceIn(0f, 1f)
+      else 0f
+    drawRect(PersistentProgressTrackColor)
     drawRect(color, size = Size(size.width * progress, size.height))
   }
 }
@@ -209,6 +299,13 @@ private fun rememberHudBatteryLevel(): Int {
   }
   return level
 }
+
+private val PersistentHudTextStyle = TextStyle(
+  color = Color.White,
+  fontFamily = FontFamily.Monospace,
+  fontSize = 12.sp,
+  shadow = Shadow(color = Color.Black, offset = Offset(0f, 1f), blurRadius = 4f),
+)
 
 /** Shared by player overlay and the settings page's real-time layout preview. */
 @Composable
@@ -251,24 +348,14 @@ internal fun PersistentStatusHudRow(
     " ${playbackSpeed.formatSpeed()}x"
   } else ""
   val statusText = progressText + speedTag
-  val style = TextStyle(
-    color = Color.White,
-    fontFamily = FontFamily.Monospace,
-    fontSize = 12.sp,
-    shadow = Shadow(color = Color.Black, offset = Offset(0f, 1f), blurRadius = 4f),
-  )
 
   Row(
     modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    listOf(
-      Triple(leftSlot, Alignment.CenterStart, TextAlign.Start),
-      Triple(centerSlot, Alignment.Center, TextAlign.Center),
-      Triple(rightSlot, Alignment.CenterEnd, TextAlign.End),
-    ).forEach { (slot, alignment, textAlign) ->
-      StatusSlotContent(slot, wallTime, statusText, batteryLevel, microBattery, style, alignment, textAlign, Modifier.weight(1f))
-    }
+    StatusSlotContent(leftSlot, wallTime, statusText, batteryLevel, microBattery, PersistentHudTextStyle, Alignment.CenterStart, TextAlign.Start, Modifier.weight(1f))
+    StatusSlotContent(centerSlot, wallTime, statusText, batteryLevel, microBattery, PersistentHudTextStyle, Alignment.Center, TextAlign.Center, Modifier.weight(1f))
+    StatusSlotContent(rightSlot, wallTime, statusText, batteryLevel, microBattery, PersistentHudTextStyle, Alignment.CenterEnd, TextAlign.End, Modifier.weight(1f))
   }
 }
 

@@ -23,16 +23,8 @@ internal fun DrawScope.drawSpace(t: Float, tilt: Offset, p: BackdropPalette) {
   // Nebulae sit behind the stars and barely move
   val n1 = Offset(w * (0.25f + 0.05f * sin(t * 0.03f)), h * 0.30f) + Offset(tilt.x * 8.dp.toPx(), tilt.y * 8.dp.toPx())
   val n2 = Offset(w * (0.80f + 0.05f * cos(t * 0.025f)), h * 0.72f) + Offset(tilt.x * 8.dp.toPx(), tilt.y * 8.dp.toPx())
-  drawCircle(
-    brush = Brush.radialGradient(listOf(p.primary.copy(alpha = 0.16f), Color.Transparent), center = n1, radius = base * 0.75f),
-    radius = base * 0.75f,
-    center = n1,
-  )
-  drawCircle(
-    brush = Brush.radialGradient(listOf(p.tertiary.copy(alpha = 0.13f), Color.Transparent), center = n2, radius = base * 0.7f),
-    radius = base * 0.7f,
-    center = n2,
-  )
+  drawUnitBrushCircle(p.glowBrush(0), center = n1, radiusX = base * 0.75f, alpha = 0.16f)
+  drawUnitBrushCircle(p.glowBrush(2), center = n2, radiusX = base * 0.7f, alpha = 0.13f)
 
   for (i in 0 until backdropCount(112, minimum = 58, maximum = 152)) {
     val layer = i % 3 // 0 far, 2 near
@@ -64,9 +56,17 @@ internal fun DrawScope.drawSpace(t: Float, tilt: Offset, p: BackdropPalette) {
     val head = Offset(sx + dir.x * travel, sy + dir.y * travel)
     val tail = Offset(head.x - dir.x * base * 0.22f, head.y - dir.y * base * 0.22f)
     val fade = smoothstep(0f, 0.15f, u) * smoothstep(1f, 0.7f, u)
+    val mid = tail + (head - tail) * 0.55f
     drawLine(
-      brush = Brush.linearGradient(listOf(Color.Transparent, starColor.copy(alpha = 0.9f * fade)), start = tail, end = head),
+      color = starColor.copy(alpha = 0.30f * fade),
       start = tail,
+      end = mid,
+      strokeWidth = 1.4.dp.toPx(),
+      cap = StrokeCap.Round,
+    )
+    drawLine(
+      color = starColor.copy(alpha = 0.85f * fade),
+      start = mid,
       end = head,
       strokeWidth = 1.8.dp.toPx(),
       cap = StrokeCap.Round,

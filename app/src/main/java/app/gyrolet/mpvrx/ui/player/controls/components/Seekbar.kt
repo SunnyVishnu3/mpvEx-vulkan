@@ -927,6 +927,12 @@ private fun ClipRangeSelection(
     label = "ClipRangeEnd",
   )
 
+  val density = LocalDensity.current
+  val guideEffect =
+    remember(density) {
+      with(density) { PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) }
+    }
+
   Canvas(
     modifier = modifier,
   ) {
@@ -954,10 +960,7 @@ private fun ClipRangeSelection(
     )
 
     val guideInset = 2.dp.toPx().coerceAtMost(size.height / 4f)
-    val dashLength = 4.dp.toPx()
-    val dashGap = 3.dp.toPx()
     val guideStroke = 2.dp.toPx()
-    val guideEffect = PathEffect.dashPathEffect(floatArrayOf(dashLength, dashGap))
     fun drawBoundary(markerX: Float) {
       drawLine(
         color = color.copy(alpha = 0.96f),
@@ -1169,6 +1172,8 @@ private fun SquigglySeekbar(
   val wavyPath = remember { Path() }
   val wavySegmentPath = remember { Path() }
   val wavyPathMeasure = remember { PathMeasure() }
+  val segmentScratch = remember { SeekbarSegmentScratch() }
+  val lifecycleOwner = LocalLifecycleOwner.current
   val chapterFractions =
     remember(chapters, duration) {
       if (duration <= 0f) {
@@ -1211,17 +1216,19 @@ private fun SquigglySeekbar(
     }
   }
 
-  // Animate wave movement only when not paused
-  LaunchedEffect(isPaused, useWavySeekbar) {
+  // Animate wave movement only when not paused and while the UI is actively started
+  LaunchedEffect(isPaused, useWavySeekbar, lifecycleOwner) {
     if (isPaused || !useWavySeekbar) return@LaunchedEffect
 
-    var lastFrameTime = withFrameMillis { it }
-    while (isActive) {
-      withFrameMillis { frameTimeMillis ->
-        val deltaTime = (frameTimeMillis - lastFrameTime) / 1000f
-        phaseOffset += deltaTime * phaseSpeed
-        phaseOffset %= waveLength
-        lastFrameTime = frameTimeMillis
+    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      var lastFrameTime = withFrameMillis { it }
+      while (isActive) {
+        withFrameMillis { frameTimeMillis ->
+          val deltaTime = (frameTimeMillis - lastFrameTime) / 1000f
+          phaseOffset += deltaTime * phaseSpeed
+          phaseOffset %= waveLength
+          lastFrameTime = frameTimeMillis
+        }
       }
     }
   }
@@ -1371,6 +1378,7 @@ private fun SquigglySeekbar(
       // so the cache endpoint and the physical track ends keep the same radius.
       val segments =
         seekbarTrackSegments(
+          scratch = segmentScratch,
           chapterStarts = chapterStarts,
           duration = duration,
           trackWidth = totalWidth,
@@ -1523,6 +1531,7 @@ private fun SlimSeekbar(
   val unplayedColor = primaryColor.copy(alpha = emptyAlpha)
 
   val chapterStarts = remember(chapters) { chapters.map(Segment::start) }
+  val segmentScratch = remember { SeekbarSegmentScratch() }
 
   Canvas(modifier = modifier.fillMaxWidth().height(48.dp)) {
     val currentPosition = positionProvider()
@@ -1536,6 +1545,7 @@ private fun SlimSeekbar(
 
     val segments =
       seekbarTrackSegments(
+        scratch = segmentScratch,
         chapterStarts = chapterStarts,
         duration = duration,
         trackWidth = totalWidth,
@@ -1624,6 +1634,7 @@ private fun LiquidSeekbar(
   )
 
   val chapterStarts = remember(chapters) { chapters.map(Segment::start) }
+  val segmentScratch = remember { SeekbarSegmentScratch() }
   val playerBackdrop = LocalKyantPlayerBackdrop.current
   val trackBackdrop = rememberLayerBackdrop()
   val density = LocalDensity.current
@@ -1700,6 +1711,7 @@ private fun LiquidSeekbar(
         val radiusPx = heightPx / 2f
 
         val segments = seekbarTrackSegments(
+          scratch = segmentScratch,
           chapterStarts = chapterStarts,
           duration = safeDuration,
           trackWidth = size.width,
@@ -2386,6 +2398,7 @@ fun StandardSeekbar(
   val isThick = seekbarStyle == SeekbarStyle.Thick
   val baseTrackHeight = if (isThick) 16.dp else 8.dp
   val chapterStarts = remember(chapters) { chapters.map(Segment::start) }
+  val segmentScratch = remember { SeekbarSegmentScratch() }
   val thumbWidth by animateDpAsState(
     targetValue =
       when {
@@ -2427,11 +2440,13 @@ fun StandardSeekbar(
     val thumbGapEnd = (playedPx + thumbGapHalf).coerceIn(0f, size.width)
     val segments =
       seekbarTrackSegments(
+        scratch = segmentScratch,
         chapterStarts = chapterStarts,
         duration = safeDuration,
         trackWidth = size.width,
         chapterGapHalf = chapterGapHalfDp.toPx(),
-        extraGaps = listOf(thumbGapStart to thumbGapEnd),
+        extraGapStart = thumbGapStart,
+        extraGapEnd = thumbGapEnd,
       )
 
     drawSeekbarTrackSegments(

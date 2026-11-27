@@ -232,16 +232,7 @@ internal fun DrawScope.drawBubbles(t: Float, tilt: Offset, p: BackdropPalette) {
     val a = smoothstep(0f, 0.08f, u) * smoothstep(1f, 0.90f, u)
     val color = p.accent(i)
     val c = Offset(x, y)
-    drawCircle(
-      brush =
-        Brush.radialGradient(
-          colorStops = arrayOf(0f to Color.Transparent, 0.7f to color.copy(alpha = 0.05f * a), 1f to color.copy(alpha = 0.22f * a)),
-          center = c,
-          radius = r,
-        ),
-      radius = r,
-      center = c,
-    )
+    drawUnitBrushCircle(p.bubbleBrush(i), center = c, radiusX = r, alpha = a)
     drawCircle(color.copy(alpha = 0.38f * a), radius = r, center = c, style = Stroke(width = 1.2.dp.toPx()))
     // A second, tinted reflection makes the rim read as a translucent bubble.
     drawArc(

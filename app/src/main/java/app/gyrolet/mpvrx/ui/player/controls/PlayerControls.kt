@@ -1066,9 +1066,10 @@ fun PlayerControls(
       modifier = Modifier.fillMaxSize(),
     )
 
+        val resetControlsClick = remember { { resetControlsTimestamp = System.currentTimeMillis() } }
         CompositionLocalProvider(
           LocalRippleConfiguration provides playerRippleConfiguration,
-          LocalPlayerButtonsClickEvent provides { resetControlsTimestamp = System.currentTimeMillis() },
+          LocalPlayerButtonsClickEvent provides resetControlsClick,
           LocalKyantPlayerBackdrop provides playerKyantBackdrop,
           LocalForceDarkPlayerButtonsBackground provides forceDarkButtonBackground,
           LocalContentColor provides MaterialTheme.colorScheme.onSurface,
@@ -2153,7 +2154,6 @@ fun PlayerControls(
                   end.linkTo(parent.end, spacing.large)
                 },
           ) {
-            val position by PlaybackSession.propInt["time-pos"].collectAsStateWithLifecycle()
             val precisePosition by viewModel.precisePosition.collectAsStateWithLifecycle()
             val invertDuration by playerPreferences.invertDuration.collectAsState()
             val remaining  by PlaybackSession.propFloat["playtime-remaining"].collectAsStateWithLifecycle()

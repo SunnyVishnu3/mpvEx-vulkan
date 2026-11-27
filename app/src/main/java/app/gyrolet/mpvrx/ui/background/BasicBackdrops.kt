@@ -44,14 +44,11 @@ internal fun DrawScope.drawCircles(t: Float, tilt: Offset, p: BackdropPalette) {
       )
     val color = p.accent(i)
     val breath = 0.86f + 0.14f * sin(t * 0.3f + i * 1.8f)
+    drawCircle(color.copy(alpha = 0.032f * breath), radius = r, center = c)
     drawCircle(
-      Brush.radialGradient(
-        listOf(color.copy(alpha = (0.08f + 0.10f * depth) * breath), color.copy(alpha = 0.025f)),
-        center = c - Offset(r * 0.25f, r * 0.3f),
-        radius = r * 1.5f,
-      ),
-      radius = r,
-      center = c,
+      color.copy(alpha = (0.045f + 0.065f * depth) * breath),
+      radius = r * 0.68f,
+      center = c - Offset(r * 0.16f, r * 0.18f),
     )
     drawCircle(color.copy(alpha = (0.12f + 0.14f * depth) * breath), radius = r, center = c, style = Stroke(width = 1.2.dp.toPx()))
     val bead = c + Offset(cos(-ang * 1.4f), sin(-ang * 1.4f)) * r
@@ -82,11 +79,7 @@ internal fun DrawScope.drawRings(t: Float, tilt: Offset, p: BackdropPalette) {
       )
     }
     val source = Offset(cx, cy)
-    drawCircle(
-      Brush.radialGradient(listOf(color.copy(alpha = 0.12f), Color.Transparent), center = source, radius = 28.dp.toPx()),
-      radius = 28.dp.toPx(),
-      center = source,
-    )
+    drawUnitBrushCircle(p.glowBrush(s), center = source, radiusX = 28.dp.toPx(), alpha = 0.12f)
   }
 }
 
@@ -176,23 +169,14 @@ internal fun DrawScope.drawLava(t: Float, tilt: Offset, p: BackdropPalette) {
     val cy = h * (0.5f + 0.42f * sin(t * (0.045f + 0.035f * hash01(i, 4)) + hash01(i, 5) * TAU)) + tilt.y * 18.dp.toPx() * depth
     val r = base * (0.15f + 0.14f * hash01(i, 6)) * (1f + 0.10f * sin(t * 0.55f + i * 1.3f))
     val stretch = 1f + 0.25f * cos(t * 0.24f + i * 0.9f)
-    val color = p.accent(i)
     val center = Offset(cx, cy)
     rotate(sin(t * 0.16f + i) * 18f, pivot = center) {
-      scale(scaleX = 1f / stretch, scaleY = stretch, pivot = center) {
-        drawCircle(
-          brush = Brush.radialGradient(
-            0f to color.copy(alpha = 0.42f),
-            0.42f to color.copy(alpha = 0.28f),
-            0.78f to color.copy(alpha = 0.08f),
-            1f to Color.Transparent,
-            center = center,
-            radius = r,
-          ),
-          radius = r,
-          center = center,
-        )
-      }
+      drawUnitBrushCircle(
+        brush = p.lavaBrush(i),
+        center = center,
+        radiusX = r / stretch,
+        radiusY = r * stretch,
+      )
     }
   }
 }
@@ -212,21 +196,7 @@ internal fun DrawScope.drawBokeh(t: Float, tilt: Offset, p: BackdropPalette) {
     val color = p.accent(i + 1)
     val breath = 0.75f + 0.25f * sin(t * 0.24f + i * 2.1f)
     val c = Offset(x, y)
-    drawCircle(
-      brush =
-        Brush.radialGradient(
-          colorStops =
-            arrayOf(
-              0f to color.copy(alpha = 0.035f * edge),
-              0.66f to color.copy(alpha = 0.075f * edge),
-              1f to color.copy(alpha = (0.15f + 0.09f * depth) * edge * breath),
-            ),
-          center = c,
-          radius = r,
-        ),
-      radius = r,
-      center = c,
-    )
+    drawUnitBrushCircle(p.bokehBrush(i + 1), center = c, radiusX = r, alpha = edge * breath)
     drawCircle(color.copy(alpha = 0.16f * edge * breath), radius = r, center = c, style = Stroke(width = (1f + depth).dp.toPx()))
     drawArc(
       color = color.copy(alpha = 0.22f * edge * breath),
