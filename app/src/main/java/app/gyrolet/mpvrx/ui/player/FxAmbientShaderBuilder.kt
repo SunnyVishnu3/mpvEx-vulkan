@@ -231,8 +231,9 @@ mediump vec3 bspline_tex(highp vec2 sample_uv, highp vec2 size, highp vec2 inv_s
     // Euclidean distance into the bar region.
     highp float d = length(vec2(dx, dy));
 
-    // Continuous dominant bar thickness: eliminates diagonal corner cutoffs and blackouts.
-    highp float thick = max(max(bx, by), 0.05);
+    // Continuous dominant bar thickness clamped so tall portrait letterbox bars do not stretch
+    // multi-tap B-spline sampling across the entire dead black bar area.
+    highp float thick = clamp(max(bx, by), 0.05, 0.65);
 
     // Normalised depth: 0 at the video edge, 1 at the nominal reach boundary.
     highp float dn = clamp(d / (thick * ${f(reachScale)}), 0.0, 1.0);
@@ -302,6 +303,12 @@ $tapsDecl
 vec4 hook() {
 ${videoPrologue(reachScale)}
 
+    // fx_ambient dual-phase emitter curve: skip all B-spline taps when sub-8-bit dark
+    highp float fade = pow(max(1.0 - dn, 0.0), ${f(fadeCurveVal)}) * (0.6 + 0.4 * exp(-5.0 * dn)) * ${f(intensityVal)};
+    if (fade * ${f(opacityVal)} < 0.0015) {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+
     // Fixed edge anchor: samples edge light without crawling deep into the frame
     highp vec2 edge_origin = clamp(video_uv, safe_min, safe_max);
     highp vec2 sample_origin = mix(edge_origin, vec2(0.5), 0.015);
@@ -333,8 +340,6 @@ ${videoPrologue(reachScale)}
     col = vibrance(col, ${f(vibranceVal)});
 $warmthLine    col = rolloff(col, 0.55);
 
-    // fx_ambient dual-phase emitter curve: luminous core relaxing into a smooth tail
-    highp float fade = pow(max(1.0 - dn, 0.0), ${f(fadeCurveVal)}) * (0.6 + 0.4 * exp(-5.0 * dn)) * ${f(intensityVal)};
     highp vec3 ambient_rgb = col * fade;
 $vignetteLine$opacityLine
     ambient_rgb = dither_out(ambient_rgb, uv * HOOKED_size);
@@ -409,6 +414,12 @@ $tapTable
 vec4 hook() {
 ${videoPrologue(reachScale)}
 
+    // fx_ambient Cinema fade: skip all B-spline taps once falloff drops below 8-bit visibility
+    highp float fade = pow(max(1.0 - smoothstep(0.0, 1.0, dn), 0.0), ${f(fadeCurveVal)}) * ${f(intensityVal)};
+    if (fade * ${f(opacityVal)} < 0.0015) {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+
     // -- Authentic fx_ambient Cinema whole-picture scaled backdrop ------------
     // Projects the whole picture enlarged and dissolved behind the frame with wide-radius B-spline diffusion.
     highp float cinema_scale = 1.25 + 0.35 * clamp(float(${f(spreadScale)}) * 0.5, 0.1, 2.0);
@@ -443,8 +454,6 @@ ${videoPrologue(reachScale)}
     col = vibrance(col, ${f(vibranceVal)});
 $warmthLine    col = rolloff(col, 0.55);
 
-    // fx_ambient Cinema fade: smoothstep falloff into the bar depth
-    highp float fade = pow(max(1.0 - smoothstep(0.0, 1.0, dn), 0.0), ${f(fadeCurveVal)}) * ${f(intensityVal)};
     highp vec3 ambient_rgb = col * fade;
 $vignetteLine$opacityLine
     ambient_rgb = dither_out(ambient_rgb, uv * HOOKED_size);
@@ -550,6 +559,11 @@ $crossDecl
 vec4 hook() {
 ${videoPrologue(reachScale)}
 
+    highp float fade = pow(max(1.0 - dn, 0.0), ${f(fadeCurveVal)}) * ${f(intensityVal)};
+    if (fade * ${f(opacityVal)} < 0.0015) {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+
     highp vec2 edge_origin = clamp(video_uv, safe_min, safe_max);
     highp vec2 echo_origin = mix(edge_origin, vec2(0.5), 0.015);
 
@@ -581,7 +595,6 @@ ${videoPrologue(reachScale)}
     col = vibrance(col, ${f(vibranceVal)});
 $warmthLine    col = rolloff(col, 0.55);
 
-    highp float fade = pow(max(1.0 - dn, 0.0), ${f(fadeCurveVal)}) * ${f(intensityVal)};
     highp vec3 ambient_rgb = col * fade;
 $vignetteLine$opacityLine
     ambient_rgb = dither_out(ambient_rgb, uv * HOOKED_size);
@@ -674,6 +687,16 @@ $offsetsDecl
 vec4 hook() {
 ${videoPrologue(reachScale)}
 
+    highp float fade = pow(max(1.0 - dn, 0.0), ${f(fadeCurveVal)}) *
+                         (0.55 + 0.45 * exp(-6.0 * dn));
+
+    // Ceiling (top bar) reflects less light than floor -- dim by 30%.
+    if (video_uv.y < 0.0) { fade *= 0.7; }
+
+    if (fade * ${f(intensityVal)} * ${f(opacityVal)} < 0.0015) {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+
     highp vec2 m_uv = video_uv;
     m_uv = mix(m_uv, -m_uv,             step(m_uv, vec2(0.0)));
     m_uv = mix(m_uv, vec2(2.0) - m_uv, step(vec2(1.0), m_uv));
@@ -691,12 +714,6 @@ ${videoPrologue(reachScale)}
 
     col = vibrance(col, ${f(vibranceVal)});
 $warmthLine    col = rolloff(col, 0.30);
-
-    highp float fade = pow(max(1.0 - dn, 0.0), ${f(fadeCurveVal)}) *
-                         (0.55 + 0.45 * exp(-6.0 * dn));
-
-    // Ceiling (top bar) reflects less light than floor -- dim by 30%.
-    if (video_uv.y < 0.0) { fade *= 0.7; }
 
     highp vec3 ambient_rgb = col * (fade * ${f(intensityVal)});
 $vignetteLine$opacityLine

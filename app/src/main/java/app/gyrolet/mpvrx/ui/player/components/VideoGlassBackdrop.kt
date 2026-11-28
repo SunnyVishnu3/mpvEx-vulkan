@@ -70,20 +70,58 @@ internal fun rememberViewGlassSource(
   DisposableEffect(view, source) {
     if (view == null || scene == null) return@DisposableEffect onDispose {}
     val location = IntArray(2)
+    var hasCached = false
+    var lastShown = false
+    var lastX = 0
+    var lastY = 0
+    var lastWidth = 0
+    var lastHeight = 0
+    var lastScaleX = 1f
+    var lastScaleY = 1f
 
     fun updateBounds() {
-      view.getLocationInWindow(location)
-      source.boundsInWindow =
-        if (view.isShown) {
-          Rect(
-            location[0].toFloat(),
-            location[1].toFloat(),
-            location[0] + view.width * view.scaleX,
-            location[1] + view.height * view.scaleY,
-          )
-        } else {
-          Rect.Zero
+      val shown = view.isShown
+      if (!shown) {
+        if (!hasCached || lastShown) {
+          hasCached = true
+          lastShown = false
+          source.boundsInWindow = Rect.Zero
         }
+        return
+      }
+      view.getLocationInWindow(location)
+      val x = location[0]
+      val y = location[1]
+      val width = view.width
+      val height = view.height
+      val scaleX = view.scaleX
+      val scaleY = view.scaleY
+      if (hasCached &&
+        lastShown &&
+        x == lastX &&
+        y == lastY &&
+        width == lastWidth &&
+        height == lastHeight &&
+        scaleX == lastScaleX &&
+        scaleY == lastScaleY
+      ) {
+        return
+      }
+      hasCached = true
+      lastShown = true
+      lastX = x
+      lastY = y
+      lastWidth = width
+      lastHeight = height
+      lastScaleX = scaleX
+      lastScaleY = scaleY
+      source.boundsInWindow =
+        Rect(
+          x.toFloat(),
+          y.toFloat(),
+          x + width * scaleX,
+          y + height * scaleY,
+        )
     }
     val observer = view.viewTreeObserver
     val listener =

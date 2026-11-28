@@ -236,7 +236,6 @@ open class MainActivity : AppCompatActivity() {
       val dark by appearancePreferences.darkMode.collectAsState()
       val networkStreamingEnabled by appearancePreferences.showNetworkTab.collectAsState()
       val sessionState by PlaybackSession.state.collectAsState()
-      val enableVideoMiniPlayer by playerPreferences.enableVideoMiniPlayer.collectAsState()
       val autoPiPOnNavigation by playerPreferences.autoPiPOnNavigation.collectAsState()
       val trackListNode by PlaybackSession.propNode["track-list"].collectAsState()
       val rendererNoticePreferences =
@@ -251,7 +250,6 @@ open class MainActivity : AppCompatActivity() {
 
       LaunchedEffect(
         sessionState,
-        enableVideoMiniPlayer,
         autoPiPOnNavigation,
         trackListNode,
         NavigationBarState.isMiniPlayerVisible,

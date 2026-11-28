@@ -3642,7 +3642,7 @@ class PlayerViewModel(
     _seekState.value = SeekState()
     cancelFrameSeek()
     cancelScrubSeeks()
-    isGestureSeeking = false
+    isSeekInteractionActive = false
     lastScrubTarget = Double.NaN
     lyricsLoadJob?.cancel()
     lyricsLoadJob = null
@@ -4149,7 +4149,7 @@ class PlayerViewModel(
   private val mpvSeekingState by lazy { PlaybackSession.propBoolean["seeking"] }
   private var horizontalSeekUpdateDismissJob: Job? = null
 
-  private fun isScrubHoldingPosition(): Boolean = isGestureSeeking || settlingScrubSerial.get() != 0L
+  private fun isScrubHoldingPosition(): Boolean = isSeekInteractionActive || settlingScrubSerial.get() != 0L
 
   private fun publishPrecisePosition(time: Double) {
     val posFloat = time.toFloat()
@@ -6060,7 +6060,7 @@ class PlayerViewModel(
   fun gestureSeekTo(position: Float) {
     if (!position.isFinite()) return
     val target = clampSeekTarget(position.toDouble())
-    isGestureSeeking = true
+    isSeekInteractionActive = true
     _precisePosition.value = target.toFloat()
     if (abs(target - lastScrubTarget) < SCRUB_SEEK_STEP_SECONDS) return
     cancelFrameSeek()
@@ -6075,14 +6075,14 @@ class PlayerViewModel(
    */
   fun finishGestureSeek(position: Float?) {
     // A swipe that never moved the thumb has nothing to seek to, nor a thumb to hold.
-    val moved = isGestureSeeking
+    val moved = isSeekInteractionActive
     val target = position?.takeIf { moved && it.isFinite() }?.let { clampSeekTarget(it.toDouble()) }
     // The settle hold must start before the swipe hold ends, or a stale position could slip in between.
     if (moved) {
       queueScrubSeek(target ?: lastScrubTarget, isFinal = true, toEnd = target != null && reachesMediaEnd(target))
     }
     lastScrubTarget = Double.NaN
-    isGestureSeeking = false
+    isSeekInteractionActive = false
     if (target != null) syncplayManager.updatePlayerState(target, paused ?: false, doSeek = true)
   }
 
@@ -8656,7 +8656,17 @@ class PlayerViewModel(
         return
       }
       val currentStyle = _ambientStyle.value
-      val samples = ThermalMonitor.clampAmbientSampleBudget(_ambientBlurSamples.value, thermalHeadroom)
+      val baseSamples = ThermalMonitor.clampAmbientSampleBudget(_ambientBlurSamples.value, thermalHeadroom)
+      // In portrait playback (tall vertical bars: scaleY >> scaleX), ambient covers ~70% of the
+      // screen area vs ~15-25% in landscape. Cap the per-pixel tap budget so GPU power stays
+      // balanced across orientations without shrinking the visible ambient fade.
+      val portraitBarDominated = geometry.picture.scaleY > geometry.picture.scaleX * 1.4
+      val samples =
+        if (portraitBarDominated) {
+          baseSamples.coerceAtMost(if (thermalHeadroom < 0.80f) 6 else 8)
+        } else {
+          baseSamples
+        }
       val glowSpec = if (currentStyle == AmbientStyle.Glow) {
         buildAmbientSpec(
           context = geometry.picture,

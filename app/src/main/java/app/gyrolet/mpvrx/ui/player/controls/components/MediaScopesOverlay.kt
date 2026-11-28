@@ -83,14 +83,17 @@ import app.gyrolet.mpvrx.ui.theme.fontFamilyForText
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+@OptIn(ExperimentalCoroutinesApi::class)
+private val videoScopeCaptureDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 private sealed interface AudioWaveformLoadState {
   data object Loading : AudioWaveformLoadState
@@ -534,38 +537,30 @@ private fun VideoScope(
   var scopeBitmap by remember(mode, resolution) { mutableStateOf<Bitmap?>(null) }
   var errorMessage by remember(mode, resolution) { mutableStateOf<String?>(null) }
   var loading by remember(mode, resolution) { mutableStateOf(true) }
-  val displayedFrame = remember(mode, resolution) { AtomicReference<Bitmap?>() }
-
-  DisposableEffect(mode, resolution) {
-    onDispose { scopeBitmap?.takeUnless(Bitmap::isRecycled)?.recycle() }
-  }
 
   LaunchedEffect(mode, resolution, frameRate, paused) {
     val frameIntervalMs = 1_000L / frameRate.coerceIn(5, 30)
-    val pendingFrame = AtomicReference<Bitmap?>()
     try {
       do {
         currentCoroutineContext().ensureActive()
         val startedAt = System.nanoTime()
-        withContext(Dispatchers.Default) {
-          val source =
-            PlaybackSession.grabThumbnail(resolution)
-              ?: return@withContext
-          try {
-            pendingFrame.set(VideoScopeAnalyzer.analyze(source, mode))
-          } finally {
-            source.recycle()
+        val analyzed =
+          withContext(videoScopeCaptureDispatcher) {
+            val source =
+              PlaybackSession.grabThumbnail(resolution)
+                ?: return@withContext null
+            try {
+              VideoScopeAnalyzer.analyze(source, mode)
+            } finally {
+              source.takeUnless(Bitmap::isRecycled)?.recycle()
+            }
           }
-        }
-        val analyzed = pendingFrame.getAndSet(null)
         if (analyzed == null) {
           errorMessage = unavailableMessage
         } else {
-          val previous = scopeBitmap
+          // Do not manually recycle previously displayed scopeBitmap: Compose's Image passes it
+          // asynchronously to Skia/RenderThread, so recycling here races native backing reads.
           scopeBitmap = analyzed
-          if (previous != null && previous !== displayedFrame.get()) {
-            previous.takeUnless(Bitmap::isRecycled)?.recycle()
-          }
           errorMessage = null
           loading = false
         }
@@ -575,21 +570,14 @@ private fun VideoScope(
         val processingBackoffMs = (elapsedMs / 3L).coerceAtLeast(1L)
         delay(maxOf(cadenceDelayMs, processingBackoffMs))
       } while (isActive)
-    } finally {
-      pendingFrame.getAndSet(null)?.takeUnless(Bitmap::isRecycled)?.recycle()
+    } catch (cancellation: CancellationException) {
+      throw cancellation
     }
   }
 
   Box(modifier = modifier, contentAlignment = Alignment.Center) {
     val bitmap = scopeBitmap
     if (bitmap != null && !bitmap.isRecycled) {
-      DisposableEffect(bitmap) {
-        displayedFrame.set(bitmap)
-        onDispose {
-          displayedFrame.compareAndSet(bitmap, null)
-          bitmap.takeUnless(Bitmap::isRecycled)?.recycle()
-        }
-      }
       Image(
         bitmap = bitmap.asImageBitmap(),
         contentDescription = null,

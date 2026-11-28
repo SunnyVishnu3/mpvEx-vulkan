@@ -2990,13 +2990,20 @@ object PlaybackSession : MPVLib.EventObserver {
   ): Bitmap? {
     // Fast thumbnails use their own native player. Holding nativeLock while they decode a
     // network/keyframe-heavy source blocks every command sent to the active player, including
-    // seek, pause and surface updates. Only snapshot core availability under the lock.
+    // seek, pause and surface updates. Only snapshot core availability under the lock, and
+    // serialize/throttle native thumbnail calls through NativeThumbnailCoordinator.
     if (!nativeLock.withLock { initialized }) return null
-    return MPVLib.grabThumbnailFast(path, position, dimension, useHwDec)
+    return app.gyrolet.mpvrx.domain.thumbnail.NativeThumbnailCoordinator.grabThumbnailFastBlocking(
+      path = path,
+      positionSeconds = position,
+      dimension = dimension,
+      useHwDec = useHwDec,
+    )
   }
 
   fun setThumbnailJavaVM(context: Context) {
-    withCore(Unit) { MPVLib.setThumbnailJavaVM(context.applicationContext) }
+    if (!nativeLock.withLock { initialized }) return
+    app.gyrolet.mpvrx.domain.thumbnail.NativeThumbnailCoordinator.registerPlaybackJavaVM(context)
   }
 
   /**

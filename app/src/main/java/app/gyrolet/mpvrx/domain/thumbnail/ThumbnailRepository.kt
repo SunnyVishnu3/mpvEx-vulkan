@@ -906,7 +906,8 @@ class ThumbnailRepository(
     for (position in positions) {
       val bitmap =
         try {
-          FastThumbnails.generateAsync(
+          NativeThumbnailCoordinator.initialize(context)
+          NativeThumbnailCoordinator.generateAsync(
             targetVideo.path,
             position,
             dimension,
@@ -1682,7 +1683,8 @@ class ThumbnailRepository(
     heightPx: Int,
   ): Bitmap? =
     try {
-      FastThumbnails.generateAsync(
+      NativeThumbnailCoordinator.initialize(context)
+      NativeThumbnailCoordinator.generateAsync(
         path,
         10.0,
         maxOf(widthPx, heightPx, MAX_THUMBNAIL_SIZE),

@@ -202,6 +202,7 @@ import app.gyrolet.mpvrx.preferences.AppearancePreferences
 import app.gyrolet.mpvrx.preferences.AudioPreferences
 import app.gyrolet.mpvrx.preferences.AudioVisualizerStyle
 import app.gyrolet.mpvrx.preferences.LyricsTranslationDisplayMode
+import app.gyrolet.mpvrx.preferences.PlayerButton
 import app.gyrolet.mpvrx.preferences.PlayerPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.ui.icons.Icon
@@ -245,7 +246,7 @@ import org.koin.compose.koinInject
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
-private data class AudioPresentationMetadata(
+internal data class AudioPresentationMetadata(
   val artwork: Bitmap?,
   val artist: String?,
   val motionArtwork: ByteArray? = null,
@@ -412,7 +413,7 @@ private object AudioPresentationMetadataCache {
 }
 
 @Composable
-private fun rememberAudioPresentationMetadata(
+internal fun rememberAudioPresentationMetadata(
   pathOrUri: String?,
   artworkUri: String? = null,
 ): AudioPresentationMetadata? {
@@ -434,7 +435,7 @@ private fun rememberAudioPresentationMetadata(
 
 /** FongMi build: decodes the cover mpv parsed from the playing file, once per [key]. */
 @Composable
-private fun rememberMpvAlbumArt(
+internal fun rememberMpvAlbumArt(
   enabled: Boolean,
   key: Any?,
 ): Bitmap? {
@@ -780,7 +781,6 @@ private fun CoverArtCardImage(
       RemoteMotionArtwork(
         query = remoteMotionQuery,
         isPlaying = isPlaying,
-        portraitLayout = portraitMotion,
         modifier = Modifier.fillMaxSize(),
       )
     }
@@ -909,6 +909,7 @@ fun AudioPlayerControls(
   onBackPress: () -> Unit,
   onOpenSheet: (Sheets) -> Unit,
   onOpenPanel: (Panels) -> Unit,
+  onSwitchToVideo: () -> Unit = {},
   modifier: Modifier = Modifier,
   sheetBackdrop: Backdrop? = null,
   inAppSheet: InAppMusicSheetState? = null,
@@ -1029,28 +1030,6 @@ fun AudioPlayerControls(
       key = currentItem?.stableId,
     )
   val embeddedAlbumArt = currentAudioPresentation?.artwork ?: mpvAlbumArt
-
-  fun cleanSongTitle(
-    title: String,
-    artist: String?,
-  ): String {
-    val titleWithoutExt = title.stripAudioExtension()
-    if (!artist.isNullOrBlank() && artist != "Unknown Artist") {
-      val prefixes = listOf("$artist - ", "$artist – ", "$artist — ", "$artist- ", "$artist : ")
-      for (prefix in prefixes) {
-        if (titleWithoutExt.startsWith(prefix, ignoreCase = true)) {
-          return titleWithoutExt.substring(prefix.length).trim()
-        }
-      }
-      val suffixes = listOf(" - $artist", " – $artist", " — $artist", " -$artist")
-      for (suffix in suffixes) {
-        if (titleWithoutExt.endsWith(suffix, ignoreCase = true)) {
-          return titleWithoutExt.substring(0, titleWithoutExt.length - suffix.length).trim()
-        }
-      }
-    }
-    return titleWithoutExt
-  }
 
   val isYouTubeSource = HttpUtils.isYouTubeUrl(currentItem?.originalUri)
   val itemTitle = currentItem?.title?.takeIf {
@@ -2162,6 +2141,17 @@ fun AudioPlayerControls(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+              ReactiveIconButton(
+                onClick = onSwitchToVideo,
+                modifier = Modifier.size(if (isCompactLandscape) 32.dp else 40.dp),
+              ) {
+                Icon(
+                  imageVector = PlayerButton.SWITCH_PLAYER_LAYOUT.icon,
+                  contentDescription = stringResource(R.string.player_switch_to_video),
+                  tint = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.size(24.dp),
+                )
+              }
               // Favorite Button (right before Add to Playlist)
               ReactiveIconButton(
                 onClick = {
@@ -3886,6 +3876,28 @@ private fun RowScope.ExpressiveConnectedBarButton(
   ) {
     content(contentColor)
   }
+}
+
+internal fun cleanSongTitle(
+  title: String,
+  artist: String?,
+): String {
+  val titleWithoutExt = title.stripAudioExtension()
+  if (!artist.isNullOrBlank() && artist != "Unknown Artist") {
+    val prefixes = listOf("$artist - ", "$artist – ", "$artist — ", "$artist- ", "$artist : ")
+    for (prefix in prefixes) {
+      if (titleWithoutExt.startsWith(prefix, ignoreCase = true)) {
+        return titleWithoutExt.substring(prefix.length).trim()
+      }
+    }
+    val suffixes = listOf(" - $artist", " – $artist", " — $artist", " -$artist")
+    for (suffix in suffixes) {
+      if (titleWithoutExt.endsWith(suffix, ignoreCase = true)) {
+        return titleWithoutExt.substring(0, titleWithoutExt.length - suffix.length).trim()
+      }
+    }
+  }
+  return titleWithoutExt
 }
 
 private fun String.stripAudioExtension(): String {

@@ -577,10 +577,10 @@ class App :
 
   private fun scheduleFastThumbnailWarmupOnce() {
     if (!fastThumbnailsStarted.compareAndSet(false, true)) return
-    applicationScope.launch(Dispatchers.Default) {
+    applicationScope.launch(Dispatchers.IO) {
       try {
         delay(THUMBNAIL_WARMUP_DELAY_MS)
-        FastThumbnails.initialize(this@App)
+        app.gyrolet.mpvrx.domain.thumbnail.NativeThumbnailCoordinator.initialize(this@App)
       } catch (cancellation: CancellationException) {
         fastThumbnailsStarted.set(false)
         throw cancellation

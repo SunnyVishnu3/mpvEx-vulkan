@@ -105,8 +105,9 @@ vec4 hook() {
     highp vec2 edge_uv = clamp(video_uv, 0.0, 1.0);
     highp float dist = length(video_uv - edge_uv);
 
-    // Early out: if beyond visual fade reach (fade < 0.0025, invisible in 8-bit color), skip all texture samples
-    if (dist >= 2.4) {
+    // Early out: smooth exponential fade below 8-bit visibility skips all 8 corner fetches
+    highp float fade = exp(-dist * $glslFadeCurve);
+    if (dist >= 2.4 || fade * $glslIntensity < 0.0015) {
         return vec4(0.0, 0.0, 0.0, 1.0);
     }
 
@@ -134,12 +135,8 @@ vec4 hook() {
     highp float luma = dot(avg_color, vec3(0.2126, 0.7152, 0.0722));
     avg_color = mix(vec3(luma), avg_color, $glslSatBoost);
 
-    // Scale brightness
-    avg_color *= $glslIntensity;
-
-    // Smooth exponential fade based on distance from video edge
-    highp float fade = exp(-dist * $glslFadeCurve);
-    avg_color *= fade;
+    // Scale brightness and exponential falloff
+    avg_color *= $glslIntensity * fade;
 
     // Debanding: high-precision screen-space dither noise to eliminate color banding
     highp float dither = (ign(uv * HOOKED_size) - 0.5) * 0.004;

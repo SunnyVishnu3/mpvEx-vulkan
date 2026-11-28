@@ -4,6 +4,7 @@
 
 package app.gyrolet.mpvrx.ui.player.components
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -14,8 +15,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.PixelCopy
 import android.view.Surface
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -31,13 +30,17 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -54,6 +57,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.pow
 import androidx.compose.ui.geometry.Rect as ComposeRect
@@ -65,12 +69,16 @@ private const val DISPLAY_HEIGHT = 18
 private const val DECIMATION = 3
 
 private const val CAPTURE_INTERVAL_MS = 350L
+private const val PORTRAIT_CAPTURE_INTERVAL_MS = 550L
 private const val IDLE_INTERVAL_MS = 1000L
 private const val SMOOTH_INTERVAL_MS = 60L
+private const val PORTRAIT_SMOOTH_INTERVAL_MS = 100L
 private const val SMOOTH_IDLE_INTERVAL_MS = 200L
 private const val SMOOTH_TIME_CONSTANT_MS = 450f
 private const val CONVERGENCE_EPSILON = 0.0015f
+private const val PORTRAIT_CONVERGENCE_EPSILON = 0.004f
 private const val FRAME_CHANGE_THRESHOLD = 2
+private const val PALETTE_CHANGE_THRESHOLD = 5
 private const val CHANGE_SAMPLE_STEP = 7
 private const val MAX_BACKOFF_MULTIPLIER = 4L
 private const val FAILURES_BEFORE_FALLBACK = 2
@@ -159,7 +167,7 @@ fun rememberVideoAmbientFrame(
     }
 
     lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-      val pipeline = VideoAmbientPipeline()
+      val pipeline = VideoAmbientPipeline(isPortrait = orientation == Configuration.ORIENTATION_PORTRAIT)
       try {
         coroutineScope {
           launch {
@@ -185,7 +193,12 @@ fun rememberVideoAmbientFrame(
   return state
 }
 
-private class VideoAmbientPipeline : AutoCloseable {
+private class VideoAmbientPipeline(
+  isPortrait: Boolean,
+) : AutoCloseable {
+  private val captureIntervalMs = if (isPortrait) PORTRAIT_CAPTURE_INTERVAL_MS else CAPTURE_INTERVAL_MS
+  private val smoothIntervalMs = if (isPortrait) PORTRAIT_SMOOTH_INTERVAL_MS else SMOOTH_INTERVAL_MS
+  private val convergenceEpsilon = if (isPortrait) PORTRAIT_CONVERGENCE_EPSILON else CONVERGENCE_EPSILON
   private val sample = Bitmap.createBitmap(SAMPLE_WIDTH, SAMPLE_HEIGHT, Bitmap.Config.ARGB_8888)
   private val samplePixels = IntArray(SAMPLE_WIDTH * SAMPLE_HEIGHT)
   private val previousPixels = IntArray(SAMPLE_WIDTH * SAMPLE_HEIGHT)
@@ -248,13 +261,13 @@ private class VideoAmbientPipeline : AutoCloseable {
         val result = captureSurface(surface, bounds, sample, pixelCopyHandler)
         if (!captureStillCurrent()) {
           // Keep displaying the last good sample while a crop or renderer change resizes the surface.
-          delay(CAPTURE_INTERVAL_MS)
+          delay(captureIntervalMs)
           continue
         }
         when (result) {
           CAPTURE_OK -> {
             consecutiveFailures = 0
-            cadence = if (isPlaying()) CAPTURE_INTERVAL_MS else IDLE_INTERVAL_MS
+            cadence = if (isPlaying()) captureIntervalMs else IDLE_INTERVAL_MS
             processSample()
           }
 
@@ -273,12 +286,12 @@ private class VideoAmbientPipeline : AutoCloseable {
               }
             if (fallbackApplied) {
               consecutiveFailures = FAILURES_BEFORE_FALLBACK - 1
-              cadence = if (isPlaying()) CAPTURE_INTERVAL_MS * 2 else IDLE_INTERVAL_MS
+              cadence = if (isPlaying()) captureIntervalMs * 2 else IDLE_INTERVAL_MS
             } else {
               val multiplier =
                 (1L shl consecutiveFailures.coerceAtMost(3))
                   .coerceAtMost(MAX_BACKOFF_MULTIPLIER)
-              cadence = CAPTURE_INTERVAL_MS * multiplier
+              cadence = captureIntervalMs * multiplier
             }
           }
         }
@@ -289,7 +302,13 @@ private class VideoAmbientPipeline : AutoCloseable {
 
   private fun computeTarget(): Boolean {
     sample.getPixels(samplePixels, 0, SAMPLE_WIDTH, 0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT)
-    if (hasPreviousSample && ambientMeanAbsoluteDifference(samplePixels, previousPixels) < FRAME_CHANGE_THRESHOLD) {
+    val mad =
+      if (hasPreviousSample) {
+        ambientMeanAbsoluteDifference(samplePixels, previousPixels)
+      } else {
+        Int.MAX_VALUE
+      }
+    if (mad < FRAME_CHANGE_THRESHOLD) {
       return false
     }
 
@@ -298,11 +317,13 @@ private class VideoAmbientPipeline : AutoCloseable {
     decimateToLinear(samplePixels, stagingGrid)
     ambientBoxBlur(stagingGrid, scratchGrid, DISPLAY_WIDTH, DISPLAY_HEIGHT, BLUR_RADIUS, BLUR_PASSES)
 
-    val (base, accent) = extractAmbientColors(sample)
-    stagingBase.fill(0f)
-    stagingAccent.fill(0f)
-    base?.let { colorToLinear(it, stagingBase) }
-    accent?.let { colorToLinear(it, stagingAccent) }
+    if (!hasTarget || mad >= PALETTE_CHANGE_THRESHOLD) {
+      val (base, accent) = extractAmbientColors(sample)
+      stagingBase.fill(0f)
+      stagingAccent.fill(0f)
+      base?.let { colorToLinear(it, stagingBase) }
+      accent?.let { colorToLinear(it, stagingAccent) }
+    }
     return true
   }
 
@@ -345,7 +366,7 @@ private class VideoAmbientPipeline : AutoCloseable {
         targetAccent.copyInto(currentAccent)
         seeded = true
         emit(publish())
-        delay(SMOOTH_INTERVAL_MS)
+        delay(smoothIntervalMs)
         previousTick = SystemClock.elapsedRealtime()
         continue
       }
@@ -356,13 +377,13 @@ private class VideoAmbientPipeline : AutoCloseable {
       val alpha = 1f - exp(-elapsedMs.toFloat() / SMOOTH_TIME_CONSTANT_MS)
 
       val changed =
-        ambientStep(currentGrid, targetGrid, alpha) or
-          ambientStep(currentBase, targetBase, alpha) or
-          ambientStep(currentAccent, targetAccent, alpha)
+        ambientStep(currentGrid, targetGrid, alpha, convergenceEpsilon) or
+          ambientStep(currentBase, targetBase, alpha, convergenceEpsilon) or
+          ambientStep(currentAccent, targetAccent, alpha, convergenceEpsilon)
 
       if (changed) {
         emit(publish())
-        delay(SMOOTH_INTERVAL_MS)
+        delay(smoothIntervalMs)
       } else {
         delay(SMOOTH_IDLE_INTERVAL_MS)
         previousTick = SystemClock.elapsedRealtime()
@@ -399,11 +420,12 @@ internal fun ambientStep(
   current: FloatArray,
   target: FloatArray,
   alpha: Float,
+  epsilon: Float = CONVERGENCE_EPSILON,
 ): Boolean {
   var changed = false
   for (index in current.indices) {
     val delta = target[index] - current[index]
-    if (abs(delta) > CONVERGENCE_EPSILON) {
+    if (abs(delta) > epsilon) {
       current[index] += delta * alpha
       changed = true
     } else {
@@ -618,92 +640,132 @@ fun VideoAmbientBackground(
 ) {
   val base = baseColor ?: Color.Transparent
   val accent = accentColor ?: Color.Transparent
+  val bottomMatte = base.copy(alpha = BASE_ALPHA).compositeOver(Color.Black)
+  val topScrim = Color.Black.copy(alpha = SCRIM_ALPHA).compositeOver(accent.copy(alpha = ACCENT_ALPHA))
 
   Box(
     modifier =
       modifier
         .fillMaxSize()
-        .videoAmbientMask(videoBounds, edgeBlend)
-        .background(Color.Black),
-  ) {
-    Box(
-      modifier =
-        Modifier
-          .fillMaxSize()
-          .background(base.copy(alpha = BASE_ALPHA)),
-    )
-    if (frame != null) {
-      Image(
-        bitmap = frame,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize().then(frameModifier),
-        alpha = FRAME_ALPHA,
-      )
-    }
-    Box(
-      modifier =
-        Modifier
-          .fillMaxSize()
-          .background(accent.copy(alpha = ACCENT_ALPHA)),
-    )
-    Box(
-      modifier =
-        Modifier
-          .fillMaxSize()
-          .background(Color.Black.copy(alpha = SCRIM_ALPHA)),
-    )
-  }
-}
+        .then(frameModifier)
+        .drawWithCache {
+          val videoPath = Path().apply { addRect(videoBounds) }
+          val horizontal = videoBounds.width < size.width
+          val vertical = videoBounds.height < size.height
+          val featherPx =
+            if (edgeBlend > 0f && !videoBounds.isEmpty && (horizontal || vertical)) {
+              edgeBlend * minOf(videoBounds.width, videoBounds.height)
+            } else {
+              0f
+            }
 
-private fun Modifier.videoAmbientMask(
-  videoBounds: ComposeRect,
-  edgeBlend: Float,
-): Modifier {
-  val layer =
-    if (edgeBlend > 0f) {
-      Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    } else {
-      Modifier
-    }
-  return then(layer).drawWithCache {
-    val videoPath = Path().apply { addRect(videoBounds) }
-    val horizontal = videoBounds.width < size.width
-    val vertical = videoBounds.height < size.height
-    val mask =
-      if (edgeBlend > 0f && !videoBounds.isEmpty && (horizontal || vertical)) {
-        val axisLength = if (horizontal) videoBounds.width else videoBounds.height
-        val fraction = edgeBlend * minOf(videoBounds.width, videoBounds.height) / axisLength
-        val ramp =
-          List(5) { index ->
-            val progress = index / 4f
-            (progress * fraction) to Color.Black.copy(alpha = progress * progress * (3f - 2f * progress))
+          // Compute Crop placement once per layout size / bitmap dimensions.
+          val cropOffset: IntOffset
+          val cropSize: IntSize
+          if (frame != null && frame.width > 0 && frame.height > 0 && size.width > 0f && size.height > 0f) {
+            val scale = maxOf(size.width / frame.width, size.height / frame.height)
+            val scaledW = frame.width * scale
+            val scaledH = frame.height * scale
+            cropOffset = IntOffset(((size.width - scaledW) * 0.5f).toInt(), ((size.height - scaledH) * 0.5f).toInt())
+            cropSize = IntSize(ceil(scaledW).toInt(), ceil(scaledH).toInt())
+          } else {
+            cropOffset = IntOffset.Zero
+            cropSize = IntSize.Zero
           }
-        val stops = (ramp + ramp.asReversed().map { (position, color) -> (1f - position) to color }).toTypedArray()
-        if (horizontal) {
-          Brush.horizontalGradient(*stops, startX = videoBounds.left, endX = videoBounds.right)
-        } else {
-          Brush.verticalGradient(*stops, startY = videoBounds.top, endY = videoBounds.bottom)
-        }
-      } else {
-        null
-      }
-    onDrawWithContent {
-      if (!videoBounds.isEmpty) {
-        if (mask == null) {
-          clipPath(videoPath, clipOp = ClipOp.Difference) {
-            this@onDrawWithContent.drawContent()
+
+          fun smoothstepAlpha(t: Float): Float = t * t * (3f - 2f * t)
+
+          // Build strip masks ONLY along the thin feather edges instead of an offscreen full-screen layer.
+          val leadingStripRect: ComposeRect?
+          val leadingBrush: Brush?
+          val trailingStripRect: ComposeRect?
+          val trailingBrush: Brush?
+          if (featherPx >= 1f) {
+            val startStops =
+              Array(5) { index ->
+                val progress = index / 4f
+                progress to Color.Black.copy(alpha = smoothstepAlpha(progress))
+              }
+            val endStops =
+              Array(5) { index ->
+                val progress = index / 4f
+                (1f - progress) to Color.Black.copy(alpha = smoothstepAlpha(progress))
+              }.apply { reverse() }
+            if (horizontal) {
+              val halfWidth = videoBounds.width * 0.5f
+              val span = featherPx.coerceAtMost(halfWidth)
+              leadingStripRect = ComposeRect(videoBounds.left, videoBounds.top, videoBounds.left + span, videoBounds.bottom)
+              trailingStripRect = ComposeRect(videoBounds.right - span, videoBounds.top, videoBounds.right, videoBounds.bottom)
+              leadingBrush = Brush.horizontalGradient(*startStops, startX = leadingStripRect.left, endX = leadingStripRect.right)
+              trailingBrush = Brush.horizontalGradient(*endStops, startX = trailingStripRect.left, endX = trailingStripRect.right)
+            } else {
+              val halfHeight = videoBounds.height * 0.5f
+              val span = featherPx.coerceAtMost(halfHeight)
+              leadingStripRect = ComposeRect(videoBounds.left, videoBounds.top, videoBounds.right, videoBounds.top + span)
+              trailingStripRect = ComposeRect(videoBounds.left, videoBounds.bottom - span, videoBounds.right, videoBounds.bottom)
+              leadingBrush = Brush.verticalGradient(*startStops, startY = leadingStripRect.top, endY = leadingStripRect.bottom)
+              trailingBrush = Brush.verticalGradient(*endStops, startY = trailingStripRect.top, endY = trailingStripRect.bottom)
+            }
+          } else {
+            leadingStripRect = null
+            leadingBrush = null
+            trailingStripRect = null
+            trailingBrush = null
           }
-        } else {
-          drawContent()
-          drawRect(
-            brush = mask,
-            topLeft = videoBounds.topLeft,
-            size = videoBounds.size,
-            blendMode = BlendMode.DstOut,
-          )
-        }
-      }
-    }
-  }
+
+          fun DrawScope.drawAmbientLayers() {
+            drawRect(bottomMatte)
+            if (frame != null && cropSize.width > 0 && cropSize.height > 0) {
+              drawImage(
+                image = frame,
+                dstOffset = cropOffset,
+                dstSize = cropSize,
+                alpha = FRAME_ALPHA,
+                filterQuality = FilterQuality.Low,
+              )
+            }
+            drawRect(topScrim)
+          }
+
+          fun DrawScope.drawFeatherStrip(
+            stripRect: ComposeRect?,
+            brush: Brush?,
+          ) {
+            if (stripRect == null || brush == null || stripRect.isEmpty) return
+            val nativeCanvas = drawContext.canvas.nativeCanvas
+            val saveCount =
+              nativeCanvas.saveLayer(
+                stripRect.left,
+                stripRect.top,
+                stripRect.right,
+                stripRect.bottom,
+                null,
+              )
+            try {
+              clipRect(stripRect.left, stripRect.top, stripRect.right, stripRect.bottom) {
+                drawAmbientLayers()
+                drawRect(
+                  brush = brush,
+                  topLeft = stripRect.topLeft,
+                  size = stripRect.size,
+                  blendMode = BlendMode.DstOut,
+                )
+              }
+            } finally {
+              nativeCanvas.restoreToCount(saveCount)
+            }
+          }
+
+          onDrawBehind {
+            if (videoBounds.isEmpty) return@onDrawBehind
+            // Exterior margins draw directly to the window framebuffer without an offscreen FBO.
+            clipPath(videoPath, clipOp = ClipOp.Difference) {
+              drawAmbientLayers()
+            }
+            // Only the narrow inner edge-feather strips use DstOut, saving ~99% of offscreen bandwidth.
+            drawFeatherStrip(leadingStripRect, leadingBrush)
+            drawFeatherStrip(trailingStripRect, trailingBrush)
+          }
+        },
+  )
 }

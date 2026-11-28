@@ -339,6 +339,11 @@ $GLSL_VIDEO_PROLOGUE
     // Physical dual-phase emitter curve (from fx_ambient):
     // luminous core relaxing into a smooth tail that cleanly lands on true black at dn = 1.0.
     highp float edge_fade = pow(1.0 - dn, FADE_CURVE * 1.4) * (0.6 + 0.4 * exp(-5.0 * dn));
+    if (!inside_video &&
+        edge_fade * GLOW_INTENSITY * OPACITY < 0.0015 &&
+        (BEZEL_DEPTH <= 0.0 || edge_dist >= BEZEL_DEPTH)) {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
 
     mediump vec3 acc_color = vec3(0.0);
     mediump float acc_weight = 0.0;
