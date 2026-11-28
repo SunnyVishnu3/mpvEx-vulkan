@@ -14,10 +14,10 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
-import android.util.Log
 import app.gyrolet.mpvrx.domain.network.NetworkPlaybackUri
 import app.gyrolet.mpvrx.domain.network.XtreamPlaybackUri
 import app.gyrolet.mpvrx.ui.player.PlayerActivity.Companion.TAG
+import app.gyrolet.mpvrx.utils.logging.Log
 import `is`.xyz.mpv.MPVNode
 import `is`.xyz.mpv.Utils
 import kotlinx.serialization.json.Json
@@ -33,17 +33,6 @@ private object StoragePaths {
   const val EXTERNAL_STORAGE = "/storage"
   const val MEDIA_RW = "/mnt/media_rw"
 }
-
-/**
- * Resolves content:// URIs to paths MPV can play.
- *
- * Tries multiple resolution strategies because Android's storage system varies by:
- * - Android version (pre-10, 10+, 11+ with scoped storage)
- * - Storage type (internal, external SD, SAF documents)
- * - Content provider implementation
- *
- * Falls back to file descriptor if real path cannot be determined.
- */
 
 /**
  * Extracts a direct local filesystem path from a content:// URI if it exists.
@@ -65,6 +54,7 @@ internal fun Uri.extractLocalPath(): String? {
   return null
 }
 
+/** Resolves a content URI to a path or file descriptor MPV can play. */
 internal fun Uri.openContentFd(
   context: Context,
   allowFdFallback: Boolean = true,

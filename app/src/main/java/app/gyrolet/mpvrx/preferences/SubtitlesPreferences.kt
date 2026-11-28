@@ -30,9 +30,6 @@ class SubtitlesPreferences(
   val autoEnableSubtitles = preferenceStore.getBoolean("sub_auto_enable", true)
 
   val fontsFolder = preferenceStore.getString("sub_fonts_folder")
-
-  /** Download a Google font when subtitles use a script or emoji the device cannot draw. */
-  val autoDownloadFonts = preferenceStore.getBoolean("sub_auto_download_fonts", true)
   val font = preferenceStore.getString("sub_font", "")
   val fontSize = preferenceStore.getInt("sub_font_size", 55)
   val subScale = preferenceStore.getFloat("sub_scale", 1f)
@@ -46,6 +43,7 @@ class SubtitlesPreferences(
   val borderColor = preferenceStore.getInt("sub_color_border", Color.Black.toArgb())
   val borderStyle = preferenceStore.getEnum("sub_border_style", SubtitlesBorderStyle.OutlineAndShadow)
   val shadowOffset = preferenceStore.getInt("sub_shadow_offset", 0)
+
   /** Corner radius of the background box, in the scaled pixels of [shadowOffset] (its padding). */
   val backgroundRadius = preferenceStore.getInt("sub_back_radius", 0)
   val backgroundColor = preferenceStore.getInt("sub_color_bg", Color.Transparent.toArgb())
@@ -67,7 +65,6 @@ class SubtitlesPreferences(
 
   val overrideAssSubs = preferenceStore.getBoolean("sub_override_ass")
   val forceRtlSubtitles = preferenceStore.getBoolean("sub_force_ltr", false)
-  val scaleByWindow = preferenceStore.getBoolean("sub_scale_by_window", true)
   val blendSubtitlesWithVideo = preferenceStore.getBoolean("sub_blend_with_video", false)
 
   val defaultSubDelay = preferenceStore.getInt("sub_default_delay")

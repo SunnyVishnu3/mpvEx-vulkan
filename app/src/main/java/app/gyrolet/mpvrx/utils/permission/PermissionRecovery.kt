@@ -18,8 +18,9 @@ import androidx.core.content.ContextCompat
 import app.gyrolet.mpvrx.BuildConfig
 
 /**
- * Asks again as soon as a granted permission is revoked, instead of leaving the user to find it in
- * system settings.
+ * Asks again as soon as storage access is revoked, instead of leaving the user to find it in
+ * system settings. The optional notification and audio-recording permissions are never asked for
+ * on startup; only the onboarding cards and the features that use them ask, when the user acts.
  *
  * Only a grant that was seen as granted and is missing now counts as a revocation, so a permission
  * the user never gave is not pushed at them. Each revocation is asked once; a prompt that was
@@ -30,7 +31,10 @@ object PermissionRecovery {
 
   private const val PREFS = "permission_recovery"
 
-  fun isGranted(context: Context, kind: Kind): Boolean =
+  fun isGranted(
+    context: Context,
+    kind: Kind,
+  ): Boolean =
     when (kind) {
       Kind.STORAGE -> isStorageGranted(context)
       Kind.NOTIFICATIONS -> isNotificationGranted(context)
@@ -56,8 +60,7 @@ object PermissionRecovery {
       PackageManager.PERMISSION_GRANTED
 
   /** Standard builds on Android 11+ use All files access, which is granted only on its settings page. */
-  fun usesAllFilesAccess(): Boolean =
-    !BuildConfig.SCOPED_STORAGE_ONLY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+  fun usesAllFilesAccess(): Boolean = !BuildConfig.SCOPED_STORAGE_ONLY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
   /** The system dialog for [kind], or null when the grant can only be given on a settings page. */
   fun runtimePermission(kind: Kind): String? =
@@ -87,7 +90,10 @@ object PermissionRecovery {
     return pending
   }
 
-  fun acknowledge(context: Context, kinds: Collection<Kind>) {
+  fun acknowledge(
+    context: Context,
+    kinds: Collection<Kind>,
+  ) {
     val edit = prefs(context).edit()
     kinds.forEach { edit.putBoolean(it.name, false) }
     edit.apply()
@@ -97,8 +103,11 @@ object PermissionRecovery {
    * Launches one prompt for every revoked grant that has a system dialog. Revoked all-files access
    * opens its settings page instead, and only when no dialog is launched in the same pass.
    */
-  fun requestRevoked(activity: Activity, dialogLauncher: ActivityResultLauncher<Array<String>>) {
-    val pending = pendingRevocations(activity).filterNot { it == Kind.AUDIO }
+  fun requestRevoked(
+    activity: Activity,
+    dialogLauncher: ActivityResultLauncher<Array<String>>,
+  ) {
+    val pending = pendingRevocations(activity).filter { it == Kind.STORAGE }
     if (pending.isEmpty()) return
     val dialogKinds = pending.filter { runtimePermission(it) != null }
     if (dialogKinds.isNotEmpty()) {
@@ -122,6 +131,5 @@ object PermissionRecovery {
     return intents.any { intent -> runCatching { context.startActivity(intent) }.isSuccess }
   }
 
-  private fun prefs(context: Context) =
-    context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+  private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

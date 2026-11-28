@@ -13,9 +13,6 @@ import androidx.annotation.StringRes
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.preferences.preference.PreferenceStore
 import app.gyrolet.mpvrx.preferences.preference.getEnum
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 
 class AudioPreferences(
   preferenceStore: PreferenceStore,
@@ -27,12 +24,6 @@ class AudioPreferences(
   val audioChannels = preferenceStore.getEnum("audio_channels", AudioChannels.AutoSafe)
   val volumeBoostCap = preferenceStore.getInt("audio_volume_boost_cap", 30)
   val ignoreAudioFocus = preferenceStore.getBoolean("ignore_audio_focus", false)
-  val backgroundPlayback = preferenceStore.getBoolean("automatic_background_playback", false)
-  val backgroundPlaybackBehavior = preferenceStore.getEnum("background_playback_behavior", BackgroundPlaybackBehavior.Remember)
-  private val videoBackgroundPlaybackIds = preferenceStore.getStringSet("background_playback_video_ids", emptySet())
-  private val videoBackgroundPlaybackLock = Any()
-  /** Enabled by default and configurable in Audio settings; video retains [backgroundPlayback]. */
-  val audioBackgroundPlayback = preferenceStore.getBoolean("audio_player_background_playback", true)
   val volumeNormalization = preferenceStore.getBoolean("audio_volume_normalization", false)
   val spatialAudio = preferenceStore.getBoolean("audio_spatial_audio", false)
   val drcEnabled = preferenceStore.getBoolean("audio_drc_enabled", false)
@@ -50,7 +41,13 @@ class AudioPreferences(
       serializer = { gains -> gains.joinToString(",") },
       deserializer = { stored ->
         val values = stored.split(',')
-        List(7) { index -> values.getOrNull(index)?.trim()?.toFloatOrNull()?.coerceIn(-12f, 12f) ?: 0f }
+        List(7) { index ->
+          values
+            .getOrNull(index)
+            ?.trim()
+            ?.toFloatOrNull()
+            ?.coerceIn(-12f, 12f) ?: 0f
+        }
       },
     )
   val equalizerToneX = preferenceStore.getInt("audio_equalizer_tone_x", 0)
@@ -60,6 +57,7 @@ class AudioPreferences(
   val showAudioVisualizer = preferenceStore.getBoolean("show_audio_visualizer", true)
   val audioVisualizerStyle = preferenceStore.getEnum("audio_visualizer_style", AudioVisualizerStyle.Blob)
   val audioOrientation = preferenceStore.getEnum("audio_player_orientation", AudioPlayerOrientation.Auto)
+  val dualPaneForTablet = preferenceStore.getBoolean("audio_dual_pane_for_tablet", true)
   val audioAmbientMode = preferenceStore.getBoolean("audio_ambient_mode", true)
   val immersiveArtwork = preferenceStore.getBoolean("audio_immersive_artwork", false)
   val animatedAlbumArtwork = preferenceStore.getBoolean("audio_animated_album_artwork", false)
@@ -69,62 +67,35 @@ class AudioPreferences(
   val spotifySpDcCookie = preferenceStore.getString("spotify_sp_dc_cookie", "")
   val highQualityArtwork = preferenceStore.getBoolean("audio_high_quality_artwork", true)
   val audioWavySeekbar = preferenceStore.getBoolean("audio_wavy_seekbar", true)
-  val enabledMusicTabs = preferenceStore.getStringSet(
-    "enabled_music_tabs",
-    setOf("SONGS", "ALBUMS", "ARTISTS", "PLAYLISTS", "FOLDERS"),
-  )
-  val musicTabOrder = preferenceStore.getObject(
-    key = "music_tab_order",
-    defaultValue = listOf("SONGS", "ALBUMS", "ARTISTS", "PLAYLISTS", "FOLDERS"),
-    serializer = { list -> list.joinToString(",") },
-    deserializer = { str ->
-      val parsed = str.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-      val missing = listOf("SONGS", "ALBUMS", "ARTISTS", "PLAYLISTS", "FOLDERS") - parsed.toSet()
-      parsed + missing
-    },
-  )
+  val enabledMusicTabs =
+    preferenceStore.getStringSet(
+      "enabled_music_tabs",
+      setOf("SONGS", "ALBUMS", "ARTISTS", "PLAYLISTS", "FOLDERS"),
+    )
+  val musicTabOrder =
+    preferenceStore.getObject(
+      key = "music_tab_order",
+      defaultValue = listOf("SONGS", "ALBUMS", "ARTISTS", "PLAYLISTS", "FOLDERS"),
+      serializer = { list -> list.joinToString(",") },
+      deserializer = { str ->
+        val parsed = str.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val missing = listOf("SONGS", "ALBUMS", "ARTISTS", "PLAYLISTS", "FOLDERS") - parsed.toSet()
+        parsed + missing
+      },
+    )
 
   /** Fetch from external lyric providers automatically only when local lyrics are absent. */
   val lyricsAutoFetchOnline = preferenceStore.getBoolean("lyrics_auto_fetch_online", true)
   val lyricsAutoTranslate = preferenceStore.getBoolean("lyrics_auto_translate", false)
   val lyricsTargetLanguage = preferenceStore.getString("lyrics_target_language", "en")
-  val lyricsTranslationDisplayMode = preferenceStore.getEnum("lyrics_translation_display_mode", LyricsTranslationDisplayMode.DualLine)
+  val lyricsTranslationDisplayMode =
+    preferenceStore.getEnum(
+      "lyrics_translation_display_mode",
+      LyricsTranslationDisplayMode.DualLine,
+    )
   val floatingLyricsEnabled = preferenceStore.getBoolean("floating_lyrics_enabled", false)
   val floatingLyricsDockEnd = preferenceStore.getBoolean("floating_lyrics_dock_end", true)
   val floatingLyricsY = preferenceStore.getInt("floating_lyrics_y", 350)
-
-  fun getVideoBackgroundPlayback(mediaId: String?): Boolean =
-    resolveVideoBackgroundPlayback(backgroundPlaybackBehavior.get(), backgroundPlayback.get(), videoBackgroundPlaybackIds.get(), mediaId)
-
-  fun setVideoBackgroundPlayback(mediaId: String?, enabled: Boolean) {
-    if (backgroundPlaybackBehavior.get() == BackgroundPlaybackBehavior.Remember) {
-      backgroundPlayback.set(enabled)
-      return
-    }
-    if (mediaId.isNullOrBlank()) return
-    synchronized(videoBackgroundPlaybackLock) {
-      val enabledVideos = videoBackgroundPlaybackIds.get()
-      videoBackgroundPlaybackIds.set(if (enabled) enabledVideos + mediaId else enabledVideos - mediaId)
-    }
-  }
-
-  fun videoBackgroundPlaybackChanges(mediaIds: Flow<String?>): Flow<Boolean> =
-    combine(
-      backgroundPlaybackBehavior.changes(),
-      backgroundPlayback.changes(),
-      videoBackgroundPlaybackIds.changes(),
-      mediaIds,
-    ) { behavior, globalChoice, enabledVideos, mediaId ->
-      resolveVideoBackgroundPlayback(behavior, globalChoice, enabledVideos, mediaId)
-    }.distinctUntilChanged()
-
-  private fun resolveVideoBackgroundPlayback(
-    behavior: BackgroundPlaybackBehavior,
-    globalChoice: Boolean,
-    enabledVideos: Set<String>,
-    mediaId: String?,
-  ): Boolean =
-    if (behavior == BackgroundPlaybackBehavior.Remember) globalChoice else mediaId != null && mediaId in enabledVideos
 
   /** mpv's ao list: AudioTrack while this app's passthrough setting is in effect. */
   fun mpvAudioOutput(): String {
@@ -134,22 +105,15 @@ class AudioPreferences(
   }
 
   init {
-    if (preferenceStore.getString("background_playback_behavior").get() == "ResetAfterVideo") {
-      backgroundPlaybackBehavior.set(BackgroundPlaybackBehavior.PerVideo)
-    }
-    // Consolidate the old audio-only screen-lock switch into the single global setting.
-    val legacyScreenLockPlayback = preferenceStore.getBoolean("play_audio_after_screen_lock", false)
-    if (legacyScreenLockPlayback.get()) backgroundPlayback.set(true)
-    if (legacyScreenLockPlayback.isSet()) legacyScreenLockPlayback.delete()
+    // Audio always plays in the background and video has one switch, so the per-video choice and
+    // the old audio-only switches are gone.
+    listOf(
+      preferenceStore.getString("background_playback_behavior"),
+      preferenceStore.getStringSet("background_playback_video_ids"),
+      preferenceStore.getBoolean("audio_player_background_playback"),
+      preferenceStore.getBoolean("play_audio_after_screen_lock"),
+    ).filter { it.isSet() }.forEach { it.delete() }
   }
-}
-
-enum class BackgroundPlaybackBehavior(
-  @StringRes val titleRes: Int,
-  @StringRes val summaryRes: Int,
-) {
-  Remember(R.string.pref_background_playback_remember, R.string.pref_background_playback_remember_summary),
-  PerVideo(R.string.pref_background_playback_per_video, R.string.pref_background_playback_per_video_summary),
 }
 
 enum class LyricsTranslationDisplayMode(
@@ -176,7 +140,6 @@ enum class AudioVisualizerStyle(
   Cuboid(R.string.pref_audio_visualizer_style_cuboid),
   Particle(R.string.pref_audio_visualizer_style_particle),
 }
-
 
 enum class AudioOutput(
   @StringRes val titleRes: Int,
@@ -208,8 +171,7 @@ enum class AudioPassthrough(
    * Android 14 and OpenSL ES open a passthrough format as PCM, so mpv would decode instead of
    * trying AudioTrack.
    */
-  fun audioOutput(output: AudioOutput): String =
-    if (this == Off) output.mpvValue else AudioOutput.AudioTrack.mpvValue
+  fun audioOutput(output: AudioOutput): String = if (this == Off) output.mpvValue else AudioOutput.AudioTrack.mpvValue
 }
 
 enum class AudioChannels(
@@ -219,6 +181,7 @@ enum class AudioChannels(
 ) {
   /** Let mpv prefer the source layout when the output device reports that it is supported. */
   Auto(R.string.pref_audio_channels_auto, "audio-channels", "auto"),
+
   /** Use the system-preferred layout and safely fall back to stereo. This is mpv's default. */
   AutoSafe(R.string.pref_audio_channels_auto_safe, "audio-channels", "auto-safe"),
   Mono(R.string.pref_audio_channels_mono, "audio-channels", "mono"),

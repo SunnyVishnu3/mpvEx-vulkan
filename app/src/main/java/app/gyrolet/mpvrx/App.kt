@@ -12,8 +12,8 @@ package app.gyrolet.mpvrx
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
-import android.content.ComponentName
 import android.content.ComponentCallbacks2
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -21,31 +21,35 @@ import android.os.Bundle
 import android.os.Process
 import android.os.StrictMode
 import android.os.SystemClock
-import android.util.Log
 import androidx.compose.ui.AndroidComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
 import app.gyrolet.mpvrx.database.repository.VideoMetadataCacheRepository
 import app.gyrolet.mpvrx.di.DatabaseModule
 import app.gyrolet.mpvrx.di.FileManagerModule
 import app.gyrolet.mpvrx.di.PreferencesModule
+import app.gyrolet.mpvrx.domain.network.NetworkImageRepository
 import app.gyrolet.mpvrx.preferences.AdvancedPreferences
 import app.gyrolet.mpvrx.preferences.AppearancePreferences
 import app.gyrolet.mpvrx.preferences.DecoderPreferences
 import app.gyrolet.mpvrx.preferences.PlayerPreferences
 import app.gyrolet.mpvrx.preferences.SettingsRestoreGuard
+import app.gyrolet.mpvrx.presentation.crash.AppLogBuffer
+import app.gyrolet.mpvrx.presentation.crash.AppLogFile
+import app.gyrolet.mpvrx.presentation.crash.AppLogging
+import app.gyrolet.mpvrx.presentation.crash.CrashMonitor
+import app.gyrolet.mpvrx.presentation.crash.LogcatTap
 import app.gyrolet.mpvrx.remote.TvInputDispatcher
 import app.gyrolet.mpvrx.remote.TvRemoteServer
-import app.gyrolet.mpvrx.presentation.crash.CrashMonitor
-import app.gyrolet.mpvrx.domain.network.NetworkImageRepository
 import app.gyrolet.mpvrx.repository.NetworkRepository
 import app.gyrolet.mpvrx.ui.player.MediaPlayerWidget
 import app.gyrolet.mpvrx.ui.player.PlaybackActivityOwner
-import app.gyrolet.mpvrx.ui.player.PlaybackPhase
 import app.gyrolet.mpvrx.ui.player.PlaybackPerformanceTrace
+import app.gyrolet.mpvrx.ui.player.PlaybackPhase
 import app.gyrolet.mpvrx.ui.player.PlaybackSession
 import app.gyrolet.mpvrx.ui.player.PlayerActivity
 import app.gyrolet.mpvrx.ui.theme.AppTheme
 import app.gyrolet.mpvrx.ui.theme.DarkMode
+import app.gyrolet.mpvrx.utils.logging.Log
 import app.gyrolet.mpvrx.utils.memory.BitmapMemoryCaches
 import `is`.xyz.mpv.FastThumbnails
 import kotlinx.coroutines.CancellationException
@@ -56,9 +60,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,7 +78,11 @@ class App :
   androidx.work.Configuration.Provider,
   Application.ActivityLifecycleCallbacks {
   override val workManagerConfiguration: androidx.work.Configuration
-    get() = androidx.work.Configuration.Builder().setMinimumLoggingLevel(Log.WARN).build()
+    get() =
+      androidx.work.Configuration
+        .Builder()
+        .setMinimumLoggingLevel(Log.WARN)
+        .build()
   private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private val networkAutoConnectStarted = AtomicBoolean(false)
   private val metadataMaintenanceStarted = AtomicBoolean(false)
@@ -82,7 +90,10 @@ class App :
   private val imageCacheCleanupStarted = AtomicBoolean(false)
   private val settingsAutoBackupRunning = AtomicBoolean(false)
   private var startedActivityCount = 0
-  private val mediaStoreLiveMonitor by lazy { app.gyrolet.mpvrx.utils.media.MediaStoreLiveMonitor(this, applicationScope) }
+  private val mediaStoreLiveMonitor by lazy {
+    app.gyrolet.mpvrx.utils.media
+      .MediaStoreLiveMonitor(this, applicationScope)
+  }
 
   private data class WidgetAppearanceState(
     val darkMode: DarkMode,
@@ -104,6 +115,7 @@ class App :
   companion object {
     private val _foregroundState = MutableStateFlow(false)
     val foregroundState = _foregroundState.asStateFlow()
+
     @Volatile var isInForeground: Boolean = false
       private set(value) {
         field = value
@@ -112,6 +124,7 @@ class App :
     private const val TAG = "App"
     private const val POST_START_MAINTENANCE_DELAY_MS = 10_000L
     private const val THUMBNAIL_WARMUP_DELAY_MS = 1_500L
+
     // Was 3 minutes, shorter than a normal folder browse-through. Every open inside that window
     // paid a full core rebuild: initOptions() plus MPVLib.init() (mpv.conf + Lua scripts).
     private const val IDLE_MPV_CORE_GRACE_MS = 20L * 60L * 1000L
@@ -120,6 +133,7 @@ class App :
 
   override fun attachBaseContext(base: android.content.Context) {
     super.attachBaseContext(base)
+    AppLogging.ensureInstalled()
     // Before content providers and onCreate run, so no startup crash escapes the handler. The
     // crash screen's own process keeps the platform handler, so a failing recovery cannot loop.
     if (CrashMonitor.currentProcessName() != "$packageName:crash") CrashMonitor.install(this)
@@ -128,7 +142,8 @@ class App :
   @OptIn(ExperimentalComposeUiApi::class)
   override fun onCreate() {
     super.onCreate()
-    app.gyrolet.mpvrx.utils.device.DevicePerformance.init(this)
+    app.gyrolet.mpvrx.utils.device.DevicePerformance
+      .init(this)
 
     // Material3 alpha29 brings Compose UI 1.13.0-alpha01, which re-enables out-of-frame
     // IME dispatch. Batch StopInput/StartInput on the next frame so focus transfers don't
@@ -139,10 +154,13 @@ class App :
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         Application.getProcessName()
       } else {
-        getSystemService(ActivityManager::class.java).runningAppProcesses
-          ?.firstOrNull { it.pid == Process.myPid() }?.processName
+        getSystemService(ActivityManager::class.java)
+          .runningAppProcesses
+          ?.firstOrNull { it.pid == Process.myPid() }
+          ?.processName
       }
     if (processName == "$packageName:crash") {
+      AppLogFile.disable()
       startKoin {
         androidContext(this@App)
         modules(PreferencesModule)
@@ -150,6 +168,8 @@ class App :
       return
     }
 
+    // Before anything reads the previous session's log (CrashMonitor.recordPreviousExits).
+    AppLogFile.start(this)
     configureDebugStrictMode()
 
     // Imports no longer revert later; drop any rollback an older version left behind.
@@ -169,12 +189,28 @@ class App :
     if (!BuildConfig.MPV_SUPPORTS_VULKAN) {
       getKoin().get<DecoderPreferences>().useVulkan.set(false)
     }
+    val advancedPreferences = getKoin().get<AdvancedPreferences>()
+    applicationScope.launch {
+      advancedPreferences.debugLogSizeMb
+        .changes()
+        .distinctUntilChanged()
+        .collect { AppLogBuffer.setCapacityMb(it) }
+    }
+    // Verbose logging is for debugging, where decoder, GPU driver and library lines matter too.
+    applicationScope.launch {
+      advancedPreferences.verboseLogging
+        .changes()
+        .distinctUntilChanged()
+        .collect { LogcatTap.setEnabled(it) }
+    }
     registerActivityLifecycleCallbacks(this)
     if (BuildConfig.ENABLE_UPDATE_FEATURE) {
       applicationScope.launch(Dispatchers.IO) {
         delay(1_500L)
-        runCatching { app.gyrolet.mpvrx.domain.update.UpdateWork.monitor(this@App) }
-          .onFailure { Log.w(TAG, "Update work monitoring stopped", it) }
+        runCatching {
+          app.gyrolet.mpvrx.domain.update.UpdateWork
+            .monitor(this@App)
+        }.onFailure { Log.w(TAG, "Update work monitoring stopped", it) }
       }
     }
     PlaybackSession.addObserver(PlaybackPerformanceTrace)
@@ -303,8 +339,7 @@ class App :
           stalled = coreIdle == true || pausedForCache == true,
           resetVersion = resetVersion,
         )
-      }
-        .distinctUntilChanged()
+      }.distinctUntilChanged()
         .collectLatest { (item, generation, phase, paused, stalled, resetVersion) ->
           if (item == null || paused || stalled || phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) {
             return@collectLatest
@@ -365,7 +400,8 @@ class App :
     if (!preferences.autoBackupEnabled.get() || !settingsAutoBackupRunning.compareAndSet(false, true)) return
     applicationScope.launch(Dispatchers.IO) {
       try {
-        getKoin().get<app.gyrolet.mpvrx.preferences.SettingsManager>()
+        getKoin()
+          .get<app.gyrolet.mpvrx.preferences.SettingsManager>()
           .autoBackupIfChanged(folderUri)
           .onFailure { error -> Log.e(TAG, "Automatic settings backup failed", error) }
       } finally {
@@ -382,11 +418,16 @@ class App :
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && playerActivity.isInPictureInPictureMode
     if (isInPictureInPicture) return
 
-    val videoBackgroundPlaybackEnabled = PlaybackSession.isVideoBackgroundPlaybackEnabled()
-    if (videoBackgroundPlaybackEnabled) return
+    // The service already took the video over: the background switch is on, or a one-time request.
+    if (playerActivity.continuesPlaybackInBackground()) return
 
     val state = PlaybackSession.state.value
-    if (state.currentItem == null || state.phase == PlaybackPhase.IDLE || state.phase == PlaybackPhase.UNINITIALIZED) return
+    if (state.currentItem == null ||
+      state.phase == PlaybackPhase.IDLE ||
+      state.phase == PlaybackPhase.UNINITIALIZED
+    ) {
+      return
+    }
 
     PlaybackSession.setPropertyBoolean("pause", true)
     playerActivity.abandonAudioFocus()
@@ -411,8 +452,10 @@ class App :
     TvInputDispatcher.onActivityResumed(activity)
     if (BuildConfig.ENABLE_UPDATE_FEATURE) {
       applicationScope.launch(Dispatchers.IO) {
-        runCatching { app.gyrolet.mpvrx.domain.update.UpdateInstaller.onForeground(this@App) }
-          .onFailure { Log.w(TAG, "Could not resume update installation", it) }
+        runCatching {
+          app.gyrolet.mpvrx.domain.update.UpdateInstaller
+            .onForeground(this@App)
+        }.onFailure { Log.w(TAG, "Could not resume update installation", it) }
       }
     }
     when (activity) {
@@ -471,10 +514,11 @@ class App :
   private fun startIdleMpvCoreReaper() {
     applicationScope.launch {
       combine(PlaybackSession.state, PlaybackActivityOwner.hasOwner) { state, hasOwner ->
-        !hasOwner && state.phase == PlaybackPhase.IDLE &&
-            state.currentItem == null &&
-            !state.surfaceAttached &&
-            PlaybackSession.isInitialized
+        !hasOwner &&
+          state.phase == PlaybackPhase.IDLE &&
+          state.currentItem == null &&
+          !state.surfaceAttached &&
+          PlaybackSession.isInitialized
       }.distinctUntilChanged().collectLatest { isFullyIdle ->
         if (!isFullyIdle) return@collectLatest
 
@@ -516,13 +560,15 @@ class App :
     if (!BuildConfig.DEBUG) return
 
     StrictMode.setThreadPolicy(
-      StrictMode.ThreadPolicy.Builder()
+      StrictMode.ThreadPolicy
+        .Builder()
         .detectAll()
         .penaltyLog()
         .build(),
     )
     StrictMode.setVmPolicy(
-      StrictMode.VmPolicy.Builder()
+      StrictMode.VmPolicy
+        .Builder()
         .detectAll()
         .penaltyLog()
         .build(),
@@ -569,11 +615,13 @@ class App :
         delay(POST_START_MAINTENANCE_DELAY_MS)
         app.gyrolet.mpvrx.domain.archive.ZipArchiveMedia.clearLegacyCache(
           this@App,
-          PlaybackSession.state.value.currentItem?.originalUri,
+          PlaybackSession.state.value.currentItem
+            ?.originalUri,
         )
         val imageRepository: NetworkImageRepository = getKoin().get()
         imageRepository.evictStaleImageCaches()
-        app.gyrolet.mpvrx.presentation.components.RemoteImageLoader.trimDiskCache(this@App)
+        app.gyrolet.mpvrx.presentation.components.RemoteImageLoader
+          .trimDiskCache(this@App)
         Log.d(TAG, "Network image cache cleanup completed")
       } catch (cancellation: CancellationException) {
         imageCacheCleanupStarted.set(false)

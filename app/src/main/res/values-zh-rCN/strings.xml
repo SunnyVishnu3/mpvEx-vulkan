@@ -69,15 +69,8 @@
   <string name="pref_appearance_thumbnail_generation_summary">选择内嵌封面或视频帧。</string>
   <string name="pref_appearance_thumbnail_generation_change_title">更改缩略图策略？</string>
   <string name="pref_appearance_thumbnail_generation_change_summary">清空缩略图缓存，并在浏览时重新生成？</string>
-  <string name="pref_appearance_thumbnail_quality_title">缩略图质量</string>
-  <string name="pref_appearance_thumbnail_quality_summary">缩略图上限：%1$d 像素。尺寸越大，存储和处理开销越高。</string>
   <string name="pref_appearance_thumbnail_position_title">缩略图帧位置</string>
   <string name="pref_appearance_thumbnail_position_summary">截取视频 %1$d%% 位置的画面</string>
-  <string name="pref_appearance_thumbnail_parallelism_title">缩略图处理核心数</string>
-  <string name="pref_appearance_thumbnail_parallelism_auto">自动（%1$d / %2$d）</string>
-  <string name="pref_appearance_thumbnail_parallelism_value">%1$d / %2$d</string>
-  <string name="pref_appearance_thumbnail_parallelism_dialog_summary">线程越多通常越快，但可能增加内存、耗电和卡顿。建议使用自动。</string>
-  <string name="pref_appearance_thumbnail_parallelism_warning">高于此设备推荐的 %1$d。如果列表卡顿或应用在后台被关闭，请调低此值。</string>
   <string name="pref_appearance_show_network_thumbnails_title">显示网络缩略图（实验性）</string>
   <string name="pref_appearance_show_network_thumbnails_summary">为网络流生成缩略图（可能会增加移动网络的数据用量）</string>
   <string name="pref_nav_network_title">显示“网络”标签页</string>
@@ -103,7 +96,6 @@
   <string name="theme_cotton_candy">棉花糖</string>
   <string name="theme_doom">Doom</string>
   <string name="theme_green_apple">青苹果</string>
-  <string name="theme_lavender">薰衣草</string>
   <string name="theme_midnight">午夜</string>
   <string name="theme_mocha">摩卡</string>
   <string name="theme_strawberry">草莓</string>
@@ -138,13 +130,8 @@
   <string name="pref_autoplay_next_video_summary_disabled">结束时停留在当前视频</string>
   <string name="pref_auto_pip_title">自动画中画</string>
   <string name="pref_auto_pip_summary">按下主页键或返回键时自动进入 PIP 模式</string>
-  <string name="pref_auto_pip_home_only_title">仅主屏幕手势进入画中画</string>
-  <string name="pref_auto_pip_home_only_summary">仅主屏幕手势或滑动进入 PIP 模式；返回键将关闭播放器</string>
-  <string name="pref_enable_video_mini_player_title">启用视频迷你播放器</string>
-  <string name="pref_enable_video_mini_player_summary">按返回键时将视频播放最小化为悬浮迷你播放器</string>
-  <string name="pref_video_mini_player_dependency_title">启用视频后台播放？</string>
-  <string name="pref_video_mini_player_dependency_message">需要启用视频播放器后台播放。</string>
-  <string name="pref_video_mini_player_dependency_confirm">启用并继续</string>
+  <string name="pref_pip_on_back_title">返回键进入画中画</string>
+  <string name="pref_pip_on_back_summary">按返回键时将视频缩小为悬浮窗口，而不是关闭。关闭后：只有返回主屏幕会进入画中画，返回键会关闭播放器。</string>
   <string name="pref_player_keep_screen_on_when_paused_title">暂停时保持屏幕常亮</string>
   <string name="pref_player_external_display_projection_title">外接显示投影</string>
   <string name="pref_player_external_display_projection_summary">关闭手机屏幕，在 HDMI、USB-C 或无线显示器上播放。</string>
@@ -493,12 +480,13 @@
   <!-- Background Playback -->
   <string name="pref_ignore_audio_focus_title">忽略音频焦点</string>
   <string name="pref_ignore_audio_focus_summary">允许音频和视频与其他应用同时播放，不因音频焦点变化暂停或降低音量</string>
-  <string name="pref_audio_background_playback_title">后台播放（音频播放器）</string>
-  <string name="toast_audio_background_playback_on">音频后台播放已开启</string>
-  <string name="toast_audio_background_playback_off">音频后台播放已关闭</string>
-  <string name="pref_audio_background_playback_summary">在离开音频播放器或关闭屏幕时保持音频播放</string>
   <string name="pref_video_background_playback_title">后台播放（视频播放器）</string>
-  <string name="pref_video_background_playback_summary">在离开视频播放器或关闭屏幕时保持视频音频播放</string>
+  <string name="pref_video_background_playback_summary">返回主屏幕、切换应用或关闭屏幕时继续播放视频。长按播放器中的后台播放按钮可单次在后台播放。</string>
+  <string name="pref_video_background_on_back_title">返回键时继续播放视频</string>
+  <string name="pref_video_background_on_back_summary">按返回键会回到列表，视频在后台继续播放，可在通知中控制。关闭后：返回键会关闭视频。</string>
+  <string name="toast_background_playback_on">后台播放已开启</string>
+  <string name="toast_background_playback_off">后台播放已关闭</string>
+  <string name="btn_label_background_playback_once">单次后台播放</string>
   <string name="deselect_all">取消全选</string>
   <string name="select_all">全选</string>
   <string name="invert_selection">反选</string>
@@ -525,12 +513,7 @@
   <string name="notification_playing">正在播放</string>
   <string name="notification_add_to_favorites">添加到收藏</string>
   <string name="notification_saved_to_favorites">已保存到收藏</string>
-  <string name="notification_chapter_counter">第 %1$d 章，共 %2$d 章</string>
   <string name="notification_playback_progress">已播放 %1$s - 剩余 %2$s</string>
-  <string name="notification_permission_denied">后台播放控制需要通知权限。</string>
-  <string name="notification_permission_disabled">mpvRx 的通知已禁用。请启用通知以显示播放控制。</string>
-  <string name="notification_disabled_in_advanced_settings">请在高级设置中启用通知以使用后台播放。</string>
-  <string name="pref_advanced_notification_style">通知样式</string>
   <!-- Media Info Activity -->
   <string name="pref_player_use_precise_seeking">使用精确定位</string>
   <!-- Folders Preferences -->
@@ -675,6 +658,7 @@
   <string name="pref_custom_seek_label">秒</string>
   <string name="pref_double_tap_seek_area_width_summary">当前：%1$d%%</string>
   <string name="pref_custom_seek_summary_format">自定义（%1$d秒）</string>
+  <string name="pref_tv_seek_duration_title">遥控器跳转时长</string>
 
   <!-- ═══════════════════════════════════════════════════════════ -->
   <!-- Player Controls Sections                                   -->
@@ -912,12 +896,15 @@
   <string name="pref_decoder_vulkan_experimental_title">Vulkan（实验性）</string>
   <string name="hdr_mode_off">关闭</string>
   <string name="hdr_mode_off_description">普通 SDR 输出</string>
+  <string name="hdr_mode_linear_passthrough">线性直通 (hdr-toys)</string>
+  <string name="hdr_mode_linear_passthrough_short">线性直通</string>
+  <string name="hdr_mode_linear_passthrough_description">向此屏幕输出 HDR。hdr-toys 的 Astra 会先按屏幕峰值亮度对每个视频进行色调映射。需要 gpu-next 和 Vulkan。</string>
   <string name="hdr_mode_bt2100_pq_description">采用 Astra 色调映射和 Bottosson 色域映射的 HDR10 风格 PQ</string>
   <string name="hdr_mode_bt2100_hlg_description">通过 hdr-toys 的 Astra 和 Bottosson 着色器链实现 HLG HDR</string>
   <string name="hdr_mode_bt2020_description">使用 hdr-toys 色域映射进行 BT.2020 / BT.1886 转换</string>
   <string name="hdr_mode_linear">线性 HDR</string>
   <string name="hdr_mode_linear_short">线性</string>
-  <string name="hdr_mode_linear_description">通过 hdr-toys 的 Astra 和 Bottosson 着色器链实现的线性 HDR</string>
+  <string name="hdr_mode_linear_description">原生线性 HDR。反向色调映射保持开启，色调映射固定为 Clip。</string>
   <string name="pref_section_support">支持</string>
   <string name="pref_section_updates">更新</string>
   <string name="pref_section_system">系统</string>
@@ -1101,6 +1088,7 @@
   <string name="ui_unpin_videos">取消固定视频</string>
   <string name="ui_pinned_video">已固定视频</string>
   <string name="ui_folder">文件夹</string>
+  <string name="ui_hidden_folder">隐藏文件夹 (.nomedia)</string>
   <string name="ui_connect_automatically_on_app_launch">应用启动时自动连接</string>
   <string name="ui_connecting">正在连接</string>
   <string name="ui_browse">浏览</string>
@@ -1145,7 +1133,6 @@
   <string name="ui_create_new_folder">新建文件夹</string>
   <string name="ui_folder_name">文件夹名称</string>
   <string name="ui_go_back">返回</string>
-  <string name="ui_go_to_internal_storage">前往内部存储</string>
   <string name="ui_create_folder">创建文件夹</string>
   <string name="ui_ai_is_thinking">AI 正在思考...</string>
   <string name="ui_ai_rename">AI 重命名</string>
@@ -1301,7 +1288,7 @@
   <string name="ui_file_permission_desc_playstore">访问和播放设备上存储的媒体文件所必需。</string>
   <string name="ui_file_permission_desc_all_files">自动搜索设备上的媒体和字幕文件所必需。</string>
   <string name="ui_notification_permission_title">通知</string>
-  <string name="ui_notification_permission_desc">可选。用于媒体播放控制、后台状态和更新提醒。</string>
+  <string name="ui_notification_permission_desc">可选。用于显示下载进度和更新提醒。播放控制无需此权限也能使用。</string>
   <string name="ui_audio_record_permission_title">录制音频</string>
   <string name="ui_audio_record_permission_desc">可选。允许可视化效果读取实时音频电平。</string>
   <string name="ui_permission_granted">已授权</string>
@@ -2194,11 +2181,6 @@
   <string name="playlist_columns_portrait">竖屏列数</string>
   <string name="playlist_columns_landscape">横屏列数</string>
   <string name="playlist_extension">文件扩展名</string>
-  <string name="pref_background_playback_behavior">后台播放行为</string>
-  <string name="pref_background_playback_remember">始终记住我的选择</string>
-  <string name="pref_background_playback_remember_summary">为后续视频保留后台播放选择。</string>
-  <string name="pref_background_playback_per_video">为每个视频记住选择</string>
-  <string name="pref_background_playback_per_video_summary">分别记住每个视频的后台播放设置。</string>
   <string name="jellyfin_technical_details">技术详情</string>
 
   <!-- 快照（帧捕获） -->
@@ -2472,7 +2454,7 @@
   <string name="watch_stats_media_breakdown">媒体分类统计</string>
   <string name="watch_stats_overall_playback">总体播放统计</string>
   <string name="network_server_no_matches">没有匹配的地址。您仍可手动输入。</string>
-  <string name="network_server_none_found">未找到广播服务的服务器。请确认两台设备处于同一网络后重试，或手动输入地址。</string>
+  <string name="network_server_none_found">未找到服务器。请确认两台设备处于同一网络后重试，或手动输入地址。</string>
   <string name="network_server_saved">已保存的地址</string>
   <string name="network_server_nearby">附近的服务器</string>
   <string name="network_server_this_device">此设备在局域网中的地址</string>
@@ -2481,7 +2463,7 @@
   <string name="network_server_scan">查找附近的服务器</string>
   <string name="network_server_scanning">正在查找附近的服务器…</string>
   <string name="network_server_scan_unavailable">发现功能不可用或未完成。请选择已保存的地址，或手动输入。</string>
-  <string name="network_server_discovery_hint">查找局域网中广播的服务器。设备地址仅为快捷入口；请在下方输入凭据。</string>
+  <string name="network_server_discovery_hint">查找局域网中的 SMB、FTP、SFTP、WebDAV 和 DLNA 服务器。设备地址仅为快捷入口；请在下方输入凭据。</string>
   <string name="network_smb_username_hint">使用您的用户名；域账户请使用 DOMAIN\\username。</string>
   <string name="pref_playstore_hidden_title">已选择的隐藏文件夹</string>
   <string name="pref_playstore_hidden_summary">选择一个文件夹，以包含其中的媒体和子文件夹。</string>
@@ -2631,47 +2613,10 @@
   <string name="delete_size_unknown">大小未知</string>
   <string name="delete_size_description">总大小：%1$s</string>
 
-  <!-- Thumbnail information -->
-  <string name="media_info_tab_thumbnail">缩略图</string>
-  <string name="thumbnail_preview_description">%1$s 的缓存缩略图</string>
-  <string name="thumbnail_status_disk">已缓存在磁盘上</string>
-  <string name="thumbnail_status_memory">已缓存在内存中</string>
-  <string name="thumbnail_status_unreadable">无法解码缓存图片</string>
-  <string name="thumbnail_status_missing">没有缓存的缩略图</string>
-  <string name="thumbnail_info_status">缓存状态</string>
-  <string name="thumbnail_info_generator">生成策略</string>
-  <string name="thumbnail_info_strategy">帧或封面选择</string>
-  <string name="thumbnail_strategy_artwork">专辑封面</string>
-  <string name="thumbnail_strategy_android">Android 选择的帧</string>
-  <string name="thumbnail_info_quality">设置的质量</string>
-  <string name="thumbnail_info_maximum">设置的尺寸上限</string>
-  <string name="thumbnail_maximum_value">长边最多 %1$d 像素</string>
-  <string name="thumbnail_info_dimensions">实际图片尺寸</string>
-  <string name="thumbnail_dimensions_value">%1$d × %2$d 像素</string>
-  <string name="thumbnail_info_format">缓存图片格式</string>
-  <string name="thumbnail_info_size">缓存文件大小</string>
-  <string name="thumbnail_info_memory">已存入媒体浏览器的内存缓存</string>
-  <string name="thumbnail_info_preview_memory">预览内存占用</string>
-  <string name="thumbnail_info_frame">设置的帧位置</string>
-  <string name="thumbnail_percent_value">%1$.1f%%</string>
-  <string name="thumbnail_info_jpeg_setting">应用 JPEG 编码器设置</string>
-  <string name="thumbnail_jpeg_value">%1$d%%</string>
-  <string name="thumbnail_info_modified">缓存文件更新时间</string>
-  <string name="thumbnail_info_cache_path">缓存文件路径</string>
-  <string name="thumbnail_info_source">源 URI</string>
-  <string name="thumbnail_yes">是</string>
-  <string name="thumbnail_no">否</string>
-  <string name="thumbnail_refresh">刷新信息</string>
-  <string name="thumbnail_generate">生成缩略图</string>
-  <string name="thumbnail_quality_note">此处显示缓存预览，不会提取新帧。尺寸可能小于所选上限。</string>
-  <string name="thumbnail_inspection_failed">无法读取缩略图信息，请尝试刷新。</string>
-  <string name="thumbnail_generation_unavailable">所选生成器未能为此文件返回缩略图。</string>
-
   <!-- Automatic thumbnail generation -->
   <string name="pref_appearance_thumbnail_generator_summary">为本地缩略图和歌曲封面选择自动、Native或MediaStore</string>
   <string name="pref_thumbnail_generator_auto">自动（默认）</string>
   <string name="pref_thumbnail_generator_auto_summary">优先使用 Android 缩略图，缺失时改用原生提取。切换会清空缓存。</string>
-  <string name="thumbnail_strategy_auto">优先使用MediaStore，失败时回退到Native</string>
 
   <string name="update_download_failed">下载失败。点击“重试”以继续下载。</string>
   <string name="update_install_failed">无法打开安装程序。请重试。</string>
@@ -2679,7 +2624,6 @@
   <string name="update_checking_download">正在检查已下载的 APK…</string>
   <string name="update_check_failed">无法检查更新。请检查网络连接或稍后重试。</string>
   <string name="update_auto_install">自动下载并安装</string>
-  <string name="update_auto_install_summary">在非按流量计费的网络下载，空闲时安装。Android 可能要求授权。</string>
   <string name="update_download_and_install">下载并安装</string>
   <string name="update_background_downloading">正在下载应用更新…</string>
   <string name="update_installing">正在安装更新…</string>
@@ -3102,12 +3046,11 @@
   <string name="pref_floating_lyrics_summary">在其他应用上方显示可移动的歌词悬浮窗</string>
   <string name="floating_lyrics_permission">请允许在其他应用上层显示以使用悬浮歌词</string>
   <string name="floating_lyrics_unavailable">无法启动悬浮歌词</string>
-  <string name="floating_lyrics_background_required">请先启用音频后台播放</string>
   <string name="floating_lyrics_open_player">打开播放器</string>
   <string name="floating_lyrics_dock_left">将悬浮歌词移至左侧</string>
   <string name="floating_lyrics_dock_right">将悬浮歌词移至右侧</string>
   <string name="floating_lyrics_dismiss">隐藏到下次打开 mpvRx</string>
   <string name="floating_lyrics_turn_off">关闭悬浮歌词</string>
   <string name="floating_lyrics_never">不再显示</string>
-  <string name="floating_lyrics_no_lyrics">暂无歌词</string>
+  <string name="toast_media_file_missing">此文件已不存在，列表将刷新。</string>
 </resources>

@@ -11,10 +11,10 @@ package app.gyrolet.mpvrx.ui.cast
 
 import android.content.Intent
 import android.net.Uri
-import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import app.gyrolet.mpvrx.utils.logging.Log
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
@@ -402,13 +402,16 @@ class CastPlaybackController(
 
   /** Keeps the local resume snapshot current, so an unexpected disconnect resumes near the receiver position. */
   private fun captureRemotePlayback(client: RemoteMediaClient) {
-    if (!transferredByThisController || client !== remoteMediaClient ||
-      transferredContentId == null || client.mediaInfo?.contentId != transferredContentId
+    if (!transferredByThisController ||
+      client !== remoteMediaClient ||
+      transferredContentId == null ||
+      client.mediaInfo?.contentId != transferredContentId
     ) {
       return
     }
     val state = client.mediaStatus?.playerState ?: return
-    if (state != MediaStatus.PLAYER_STATE_PLAYING && state != MediaStatus.PLAYER_STATE_PAUSED &&
+    if (state != MediaStatus.PLAYER_STATE_PLAYING &&
+      state != MediaStatus.PLAYER_STATE_PAUSED &&
       state != MediaStatus.PLAYER_STATE_BUFFERING
     ) {
       return

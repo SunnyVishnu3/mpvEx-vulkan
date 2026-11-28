@@ -69,15 +69,8 @@
   <string name="pref_appearance_thumbnail_generation_summary">Eingebettetes Cover oder Videoframe wählen.</string>
   <string name="pref_appearance_thumbnail_generation_change_title">Vorschaubild-Strategie ändern?</string>
   <string name="pref_appearance_thumbnail_generation_change_summary">Vorschaubild-Cache leeren und beim Browsen neu erzeugen?</string>
-  <string name="pref_appearance_thumbnail_quality_title">Vorschaubildqualität</string>
-  <string name="pref_appearance_thumbnail_quality_summary">Vorschaubildlimit: %1$d px. Größere Bilder brauchen mehr Speicher und Rechenleistung.</string>
   <string name="pref_appearance_thumbnail_position_title">Bildposition des Vorschaubilds</string>
   <string name="pref_appearance_thumbnail_position_summary">Bild bei %1$d%% des Videos erfassen</string>
-  <string name="pref_appearance_thumbnail_parallelism_title">Prozessorkerne für Vorschaubilder</string>
-  <string name="pref_appearance_thumbnail_parallelism_auto">Automatisch (%1$d von %2$d)</string>
-  <string name="pref_appearance_thumbnail_parallelism_value">%1$d von %2$d</string>
-  <string name="pref_appearance_thumbnail_parallelism_dialog_summary">Mehr Threads sind schneller, können aber RAM, Akkuverbrauch und Ruckeln erhöhen. Auto wird empfohlen.</string>
-  <string name="pref_appearance_thumbnail_parallelism_warning">Höher als die für dieses Gerät empfohlenen %1$d. Verringere den Wert, wenn Listen ruckeln oder die App im Hintergrund beendet wird.</string>
   <string name="pref_appearance_show_network_thumbnails_title">Netzwerk-Vorschaubilder anzeigen (experimentell)</string>
   <string name="pref_appearance_show_network_thumbnails_summary">Vorschaubilder für Netzwerkstreams erstellen (kann den Datenverbrauch in Mobilfunknetzen erhöhen)</string>
   <string name="pref_nav_network_title">Netzwerk-Tab anzeigen</string>
@@ -103,7 +96,6 @@
   <string name="theme_cotton_candy">Zuckerwatte</string>
   <string name="theme_doom">Doom</string>
   <string name="theme_green_apple">Grüner Apfel</string>
-  <string name="theme_lavender">Lavendel</string>
   <string name="theme_midnight">Mitternacht</string>
   <string name="theme_mocha">Mokka</string>
   <string name="theme_strawberry">Erdbeere</string>
@@ -138,13 +130,8 @@
   <string name="pref_autoplay_next_video_summary_disabled">Nach dem Ende beim aktuellen Video bleiben</string>
   <string name="pref_auto_pip_title">Automatisches Bild-im-Bild</string>
   <string name="pref_auto_pip_summary">Beim Drücken von Startseite oder Zurück automatisch in den PIP-Modus wechseln</string>
-  <string name="pref_auto_pip_home_only_title">PIP nur bei Home-Geste</string>
-  <string name="pref_auto_pip_home_only_summary">Nur die Home-Geste bzw. Wischen aktiviert PIP; die Zurück-Taste schließt den Player</string>
-  <string name="pref_enable_video_mini_player_title">Video-Mini-Player aktivieren</string>
-  <string name="pref_enable_video_mini_player_summary">Videowiedergabe beim Drücken der Zurück-Taste in einen schwebenden Mini-Player minimieren</string>
-  <string name="pref_video_mini_player_dependency_title">Video-Hintergrundwiedergabe aktivieren?</string>
-  <string name="pref_video_mini_player_dependency_message">Erfordert Hintergrundwiedergabe für den Videoplayer.</string>
-  <string name="pref_video_mini_player_dependency_confirm">Aktivieren und fortfahren</string>
+  <string name="pref_pip_on_back_title">Zurück öffnet Bild-im-Bild</string>
+  <string name="pref_pip_on_back_summary">Zurück verkleinert das Video zu einem schwebenden Fenster, statt es zu schließen. Aus: Nur der Startbildschirm öffnet Bild-im-Bild, Zurück schließt den Player.</string>
   <string name="pref_player_keep_screen_on_when_paused_title">Bildschirm bei Pause eingeschaltet lassen</string>
   <string name="pref_player_external_display_projection_title">Auf externes Display projizieren</string>
   <string name="pref_player_external_display_projection_summary">Auf HDMI-, USB-C- oder drahtlosen Displays bei ausgeschaltetem Handybildschirm abspielen.</string>
@@ -492,12 +479,13 @@
     <item quantity="other">%1$d Sekunden</item>
   </plurals>
   <!-- Background Playback -->
-  <string name="pref_audio_background_playback_title">Hintergrundwiedergabe (Audio-Player)</string>
-  <string name="toast_audio_background_playback_on">Audio-Hintergrundwiedergabe aktiviert</string>
-  <string name="toast_audio_background_playback_off">Audio-Hintergrundwiedergabe deaktiviert</string>
-  <string name="pref_audio_background_playback_summary">Audio beim Verlassen des Audio-Players oder Ausschalten des Bildschirms weiterspielen</string>
   <string name="pref_video_background_playback_title">Hintergrundwiedergabe (Video-Player)</string>
-  <string name="pref_video_background_playback_summary">Video-Audio beim Verlassen des Video-Players oder Ausschalten des Bildschirms weiterspielen</string>
+  <string name="pref_video_background_playback_summary">Videos laufen weiter, wenn du zum Startbildschirm wechselst, eine andere App öffnest oder den Bildschirm ausschaltest. Halte die Hintergrund-Taste im Player gedrückt, um das einmalig zu tun.</string>
+  <string name="pref_video_background_on_back_title">Zurück lässt das Video weiterlaufen</string>
+  <string name="pref_video_background_on_back_summary">Zurück kehrt zur Liste zurück, und das Video läuft im Hintergrund weiter, mit Steuerung in der Benachrichtigung. Aus: Zurück schließt das Video.</string>
+  <string name="toast_background_playback_on">Hintergrundwiedergabe an</string>
+  <string name="toast_background_playback_off">Hintergrundwiedergabe aus</string>
+  <string name="btn_label_background_playback_once">Einmalig im Hintergrund abspielen</string>
   <string name="deselect_all">Auswahl aufheben</string>
   <string name="select_all">Alle auswählen</string>
   <string name="invert_selection">Auswahl umkehren</string>
@@ -522,12 +510,7 @@
   <string name="notification_playing">Wiedergabe</string>
   <string name="notification_add_to_favorites">Zu Favoriten hinzufügen</string>
   <string name="notification_saved_to_favorites">In Favoriten gespeichert</string>
-  <string name="notification_chapter_counter">Kapitel %1$d von %2$d</string>
   <string name="notification_playback_progress">%1$s vergangen - %2$s verbleibend</string>
-  <string name="notification_permission_denied">Für die Steuerung der Hintergrundwiedergabe ist die Benachrichtigungsberechtigung erforderlich.</string>
-  <string name="notification_permission_disabled">Benachrichtigungen sind für mpvRx deaktiviert. Aktivieren Sie sie, um Wiedergabesteuerungen anzuzeigen.</string>
-  <string name="notification_disabled_in_advanced_settings">Aktivieren Sie Benachrichtigungen in den erweiterten Einstellungen, um die Hintergrundwiedergabe zu nutzen.</string>
-  <string name="pref_advanced_notification_style">Benachrichtigungsstil</string>
   <!-- Media Info Activity -->
   <string name="pref_player_use_precise_seeking">Präzise Suche verwenden</string>
   <!-- Folders Preferences -->
@@ -672,6 +655,7 @@
   <string name="pref_custom_seek_label">Sekunden</string>
   <string name="pref_double_tap_seek_area_width_summary">Aktuell: %1$d%%</string>
   <string name="pref_custom_seek_summary_format">Benutzerdefiniert (%1$ds)</string>
+  <string name="pref_tv_seek_duration_title">Sprungdauer der Fernbedienung</string>
 
   <!-- ═══════════════════════════════════════════════════════════ -->
   <!-- Player Controls Sections                                   -->
@@ -912,12 +896,15 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="pref_decoder_vulkan_experimental_title">Vulkan (Experimentell)</string>
   <string name="hdr_mode_off">Aus</string>
   <string name="hdr_mode_off_description">Normale SDR-Ausgabe</string>
+  <string name="hdr_mode_linear_passthrough">Lineare Durchleitung (hdr-toys)</string>
+  <string name="hdr_mode_linear_passthrough_short">Lineare Durchleitung</string>
+  <string name="hdr_mode_linear_passthrough_description">Sendet HDR an diesen Bildschirm. Astra von hdr-toys passt jedes Video zuvor an die Spitzenhelligkeit des Bildschirms an. Erfordert gpu-next mit Vulkan.</string>
   <string name="hdr_mode_bt2100_pq_description">HDR10-artiges PQ mit Astra-Tonemapping und Bottosson-Farbraumabbildung</string>
   <string name="hdr_mode_bt2100_hlg_description">HLG-HDR über die Astra- und Bottosson-Shader-Kette von hdr-toys</string>
   <string name="hdr_mode_bt2020_description">BT.2020-/BT.1886-Konvertierung mit hdr-toys-Farbraumabbildung</string>
   <string name="hdr_mode_linear">Lineares HDR</string>
   <string name="hdr_mode_linear_short">Linear</string>
-  <string name="hdr_mode_linear_description">Lineare HDR-Pipeline über die Astra- und Bottosson-Shader von hdr-toys</string>
+  <string name="hdr_mode_linear_description">Natives lineares HDR. Inverses Tonemapping bleibt aktiv und das Tonemapping ist auf Clip festgelegt.</string>
   <string name="pref_section_support">Unterstützung</string>
   <string name="pref_section_updates">Aktualisierungen</string>
   <string name="pref_section_system">System</string>
@@ -1105,6 +1092,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="ui_unpin_videos">Videos lösen</string>
   <string name="ui_pinned_video">Angeheftetes Video</string>
   <string name="ui_folder">Ordner</string>
+  <string name="ui_hidden_folder">Verborgener Ordner (.nomedia)</string>
   <string name="ui_connect_automatically_on_app_launch">Beim App-Start automatisch verbinden</string>
   <string name="ui_connecting">Verbindung wird hergestellt</string>
   <string name="ui_browse">Durchsuchen</string>
@@ -1149,7 +1137,6 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="ui_create_new_folder">Neuen Ordner erstellen</string>
   <string name="ui_folder_name">Ordnername</string>
   <string name="ui_go_back">Zurück</string>
-  <string name="ui_go_to_internal_storage">Zum internen Speicher wechseln</string>
   <string name="ui_create_folder">Ordner erstellen</string>
   <string name="ui_ai_is_thinking">KI denkt nach...</string>
   <string name="ui_ai_rename">KI-Umbenennung</string>
@@ -1285,7 +1272,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="ui_file_permission_desc_playstore">Erforderlich, um auf Ihrem Gerät gespeicherte Mediendateien abzuspielen.</string>
   <string name="ui_file_permission_desc_all_files">Erforderlich, um Medien- und Untertiteldateien auf Ihrem Gerät zu suchen.</string>
   <string name="ui_notification_permission_title">Benachrichtigungen</string>
-  <string name="ui_notification_permission_desc">Optional. Erforderlich für Wiedergabesteuerung, Hintergrundstatus und Aktualisierungshinweise.</string>
+  <string name="ui_notification_permission_desc">Optional. Wird für den Download-Fortschritt und Update-Hinweise verwendet. Die Wiedergabesteuerung funktioniert auch ohne.</string>
   <string name="ui_audio_record_permission_title">Audioaufnahme</string>
   <string name="ui_audio_record_permission_desc">Optional. Ermöglicht Visualisierungen das Lesen aktueller Audiopegel.</string>
   <string name="ui_permission_granted">Gewährt</string>
@@ -2198,11 +2185,6 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="playlist_columns_portrait">Spalten im Hochformat</string>
   <string name="playlist_columns_landscape">Spalten im Querformat</string>
   <string name="playlist_extension">Dateierweiterung</string>
-  <string name="pref_background_playback_behavior">Verhalten der Hintergrundwiedergabe</string>
-  <string name="pref_background_playback_remember">Meine Auswahl immer merken</string>
-  <string name="pref_background_playback_remember_summary">Die Auswahl zur Hintergrundwiedergabe für künftige Videos beibehalten.</string>
-  <string name="pref_background_playback_per_video">Auswahl für jedes Video merken</string>
-  <string name="pref_background_playback_per_video_summary">Hintergrundwiedergabe für jedes Video getrennt merken.</string>
   <string name="jellyfin_technical_details">Technische Details</string>
 
   <!-- Snapshots (frame capture) -->
@@ -2490,7 +2472,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="watch_stats_media_breakdown">Aufschlüsselung nach Medien</string>
   <string name="watch_stats_overall_playback">Gesamte Wiedergabe</string>
   <string name="network_server_no_matches">Keine passenden Adressen. Du kannst weiterhin eine eingeben.</string>
-  <string name="network_server_none_found">Keine angekündigten Server gefunden. Prüfe, ob beide Geräte im selben Netzwerk sind, versuche es erneut oder gib die Adresse manuell ein.</string>
+  <string name="network_server_none_found">Keine Server gefunden. Prüfe, ob beide Geräte im selben Netzwerk sind, versuche es erneut oder gib die Adresse manuell ein.</string>
   <string name="network_server_saved">Gespeicherte Adresse</string>
   <string name="network_server_nearby">Server in der Nähe</string>
   <string name="network_server_this_device">Dieses Gerät im lokalen Netzwerk</string>
@@ -2499,7 +2481,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="network_server_scan">Server in der Nähe suchen</string>
   <string name="network_server_scanning">Server in der Nähe werden gesucht…</string>
   <string name="network_server_scan_unavailable">Die Erkennung ist nicht verfügbar oder unvollständig. Wähle eine gespeicherte Adresse oder gib eine ein.</string>
-  <string name="network_server_discovery_hint">Findet veröffentlichte LAN-Server. Geräteadressen sind Verknüpfungen; Zugangsdaten unten eingeben.</string>
+  <string name="network_server_discovery_hint">Findet SMB-, FTP-, SFTP-, WebDAV- und DLNA-Server im Netzwerk. Geräteadressen sind Verknüpfungen; Zugangsdaten unten eingeben.</string>
   <string name="network_smb_username_hint">Verwende deinen Benutzernamen oder DOMAIN\\username für ein Domänenkonto.</string>
   <string name="pref_playstore_hidden_title">Ausgewählte versteckte Ordner</string>
   <string name="pref_playstore_hidden_summary">Wähle einen Ordner aus, um seine Medien und Unterordner einzubeziehen.</string>
@@ -2653,47 +2635,10 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="delete_size_unknown">Größe unbekannt</string>
   <string name="delete_size_description">Gesamtgröße: %1$s</string>
 
-  <!-- Thumbnail information -->
-  <string name="media_info_tab_thumbnail">Vorschaubild</string>
-  <string name="thumbnail_preview_description">Zwischengespeichertes Vorschaubild für %1$s</string>
-  <string name="thumbnail_status_disk">Auf dem Datenträger zwischengespeichert</string>
-  <string name="thumbnail_status_memory">Im Arbeitsspeicher zwischengespeichert</string>
-  <string name="thumbnail_status_unreadable">Zwischengespeichertes Bild konnte nicht dekodiert werden</string>
-  <string name="thumbnail_status_missing">Kein zwischengespeichertes Vorschaubild</string>
-  <string name="thumbnail_info_status">Cache-Status</string>
-  <string name="thumbnail_info_generator">Generierungsrichtlinie</string>
-  <string name="thumbnail_info_strategy">Auswahl von Einzelbild oder Cover</string>
-  <string name="thumbnail_strategy_artwork">Albumcover</string>
-  <string name="thumbnail_strategy_android">Von Android ausgewähltes Einzelbild</string>
-  <string name="thumbnail_info_quality">Eingestellte Qualität</string>
-  <string name="thumbnail_info_maximum">Eingestellte Größenbegrenzung</string>
-  <string name="thumbnail_maximum_value">Bis zu %1$d Pixel an der längsten Seite</string>
-  <string name="thumbnail_info_dimensions">Tatsächliche Bildabmessungen</string>
-  <string name="thumbnail_dimensions_value">%1$d × %2$d Pixel</string>
-  <string name="thumbnail_info_format">Format des zwischengespeicherten Bildes</string>
-  <string name="thumbnail_info_size">Größe der zwischengespeicherten Datei</string>
-  <string name="thumbnail_info_memory">Im Speichercache des Medienbrowsers vorhanden</string>
-  <string name="thumbnail_info_preview_memory">Speicherbedarf der Vorschau</string>
-  <string name="thumbnail_info_frame">Eingestellte Einzelbildposition</string>
-  <string name="thumbnail_percent_value">%1$.1f%%</string>
-  <string name="thumbnail_info_jpeg_setting">JPEG-Encodereinstellung der App</string>
-  <string name="thumbnail_jpeg_value">%1$d%%</string>
-  <string name="thumbnail_info_modified">Cache-Datei aktualisiert</string>
-  <string name="thumbnail_info_cache_path">Pfad der Cache-Datei</string>
-  <string name="thumbnail_info_source">Quell-URI</string>
-  <string name="thumbnail_yes">Ja</string>
-  <string name="thumbnail_no">Nein</string>
-  <string name="thumbnail_refresh">Informationen aktualisieren</string>
-  <string name="thumbnail_generate">Vorschaubild erzeugen</string>
-  <string name="thumbnail_quality_note">Dies ist das gespeicherte Vorschaubild, kein neues Frame. Es kann kleiner als dein Größenlimit sein.</string>
-  <string name="thumbnail_inspection_failed">Die Vorschaubildinformationen konnten nicht gelesen werden. Bitte aktualisieren.</string>
-  <string name="thumbnail_generation_unavailable">Die ausgewählte Generierungsmethode hat für diese Datei kein Vorschaubild geliefert.</string>
-
   <!-- Automatic thumbnail generation -->
   <string name="pref_appearance_thumbnail_generator_summary">Automatisch, Direkte Extraktion oder MediaStore für lokale Vorschaubilder und Songcover wählen</string>
   <string name="pref_thumbnail_generator_auto">Automatisch (Standard)</string>
   <string name="pref_thumbnail_generator_auto_summary">Erst Android-Vorschaubilder, bei Bedarf Native. Wechsel leert den Cache.</string>
-  <string name="thumbnail_strategy_auto">Zuerst MediaStore, dann direkte Extraktion als Ausweichlösung</string>
 
   <string name="update_download_failed">Download fehlgeschlagen. Zum Fortsetzen auf Erneut versuchen tippen.</string>
   <string name="update_install_failed">Installationsprogramm konnte nicht geöffnet werden. Bitte erneut versuchen.</string>
@@ -2701,7 +2646,6 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="update_checking_download">Heruntergeladene APK wird geprüft…</string>
   <string name="update_check_failed">Updates konnten nicht geprüft werden. Verbindung prüfen oder später erneut versuchen.</string>
   <string name="update_auto_install">Automatisch herunterladen und installieren</string>
-  <string name="update_auto_install_summary">Über ungetaktete Netze laden, bei Leerlauf installieren. Android kann nach Erlaubnis fragen.</string>
   <string name="update_download_and_install">Herunterladen und installieren</string>
   <string name="update_background_downloading">App-Update wird heruntergeladen…</string>
   <string name="update_installing">Update wird installiert…</string>
@@ -3124,12 +3068,11 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="pref_floating_lyrics_summary">Bewegliche Liedtextblase über anderen Apps anzeigen</string>
   <string name="floating_lyrics_permission">Erlaube die Anzeige über anderen Apps für schwebende Liedtexte</string>
   <string name="floating_lyrics_unavailable">Schwebende Liedtexte konnten nicht gestartet werden</string>
-  <string name="floating_lyrics_background_required">Zuerst die Audiowiedergabe im Hintergrund aktivieren</string>
   <string name="floating_lyrics_open_player">Player öffnen</string>
   <string name="floating_lyrics_dock_left">Schwebende Liedtexte nach links verschieben</string>
   <string name="floating_lyrics_dock_right">Schwebende Liedtexte nach rechts verschieben</string>
   <string name="floating_lyrics_dismiss">Bis zum nächsten Öffnen von mpvRx ausblenden</string>
   <string name="floating_lyrics_turn_off">Schwebende Liedtexte ausschalten</string>
   <string name="floating_lyrics_never">Nie</string>
-  <string name="floating_lyrics_no_lyrics">Keine Liedtexte verfügbar</string>
+  <string name="toast_media_file_missing">Diese Datei existiert nicht mehr; die Liste wird aktualisiert.</string>
 </resources>

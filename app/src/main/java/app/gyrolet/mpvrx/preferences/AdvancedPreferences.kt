@@ -11,16 +11,16 @@ package app.gyrolet.mpvrx.preferences
 
 import app.gyrolet.mpvrx.BuildConfig
 import app.gyrolet.mpvrx.preferences.preference.PreferenceStore
-import app.gyrolet.mpvrx.preferences.preference.getEnum
-import app.gyrolet.mpvrx.ui.player.NotificationStyle
 
 class AdvancedPreferences(
   preferenceStore: PreferenceStore,
 ) {
   companion object {
     const val AUTO_BACKUP_ENABLED_KEY = "auto_backup_enabled"
+
     // Kept only to ignore backups created by the short-lived separate-folder implementation.
     const val AUTO_BACKUP_FOLDER_URI_KEY = "auto_backup_folder_uri"
+
     /**
      * Stable key for "no user scripts at all". Exposed so callers on the open path can compare
      * against it and skip the preference reads plus the libmpv lock entirely instead of building
@@ -65,6 +65,9 @@ class AdvancedPreferences(
 
   val enableP2pStreaming = preferenceStore.getBoolean("enable_p2p_streaming", true)
 
-  /** Notification style for the playback service (Media vs Progress-centric on Android 16+). */
-  val notificationStyle = preferenceStore.getEnum("notification_style", NotificationStyle.Media)
+  init {
+    // Playback always uses the media notification, which needs no notification permission.
+    val legacyNotificationStyle = preferenceStore.getString("notification_style")
+    if (legacyNotificationStyle.isSet()) legacyNotificationStyle.delete()
+  }
 }

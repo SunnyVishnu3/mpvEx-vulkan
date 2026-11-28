@@ -4,6 +4,7 @@
 
 package app.gyrolet.mpvrx.ui.player.components
 
+import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,7 +30,9 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 
 /** Maps the live GPU layer across the native video host and the controls' ComposeView. */
 @Stable
-internal class VideoGlassSource(val scene: LayerBackdrop?) {
+internal class VideoGlassSource(
+  val scene: LayerBackdrop?,
+) {
   var boundsInWindow by mutableStateOf(Rect.Zero)
   var originInWindow by mutableStateOf(Offset.Zero)
 
@@ -54,29 +57,40 @@ internal class VideoGlassSource(val scene: LayerBackdrop?) {
 }
 
 @Composable
-internal fun rememberVideoGlassSource(videoView: MPVView?): VideoGlassSource {
-  val scene = videoView?.videoBackdrop
-  val source = remember(videoView, scene) { VideoGlassSource(scene) }
-  DisposableEffect(videoView, source) {
-    if (videoView == null || scene == null) return@DisposableEffect onDispose {}
+internal fun rememberVideoGlassSource(videoView: MPVView?): VideoGlassSource =
+  rememberViewGlassSource(videoView, videoView?.videoBackdrop)
+
+/** [scene] is recorded in [view]'s own composition, e.g. the video host or the album art layer. */
+@Composable
+internal fun rememberViewGlassSource(
+  view: View?,
+  scene: LayerBackdrop?,
+): VideoGlassSource {
+  val source = remember(view, scene) { VideoGlassSource(scene) }
+  DisposableEffect(view, source) {
+    if (view == null || scene == null) return@DisposableEffect onDispose {}
     val location = IntArray(2)
+
     fun updateBounds() {
-      videoView.getLocationInWindow(location)
-      source.boundsInWindow = if (videoView.isShown) {
-        Rect(
-          location[0].toFloat(), location[1].toFloat(),
-          location[0] + videoView.width * videoView.scaleX,
-          location[1] + videoView.height * videoView.scaleY,
-        )
-      } else {
-        Rect.Zero
+      view.getLocationInWindow(location)
+      source.boundsInWindow =
+        if (view.isShown) {
+          Rect(
+            location[0].toFloat(),
+            location[1].toFloat(),
+            location[0] + view.width * view.scaleX,
+            location[1] + view.height * view.scaleY,
+          )
+        } else {
+          Rect.Zero
+        }
+    }
+    val observer = view.viewTreeObserver
+    val listener =
+      ViewTreeObserver.OnPreDrawListener {
+        updateBounds()
+        true
       }
-    }
-    val observer = videoView.viewTreeObserver
-    val listener = ViewTreeObserver.OnPreDrawListener {
-      updateBounds()
-      true
-    }
     updateBounds()
     observer.addOnPreDrawListener(listener)
     onDispose { if (observer.isAlive) observer.removeOnPreDrawListener(listener) }
@@ -86,9 +100,13 @@ internal fun rememberVideoGlassSource(videoView: MPVView?): VideoGlassSource {
 
 /** Records the same GPU video layer in control-window coordinates, without displaying it twice. */
 @Composable
-internal fun VideoGlassBackdropSource(source: VideoGlassSource, backdrop: LayerBackdrop) {
+internal fun VideoGlassBackdropSource(
+  source: VideoGlassSource,
+  backdrop: LayerBackdrop,
+) {
   Box(
-    Modifier.fillMaxSize()
+    Modifier
+      .fillMaxSize()
       .onGloballyPositioned { source.originInWindow = it.positionInWindow() }
       .layerBackdrop(backdrop),
   )

@@ -22,14 +22,15 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Binder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.support.v4.media.MediaBrowserCompat
@@ -37,14 +38,12 @@ import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.ColorUtils
 import androidx.media.MediaBrowserServiceCompat
+import androidx.media.app.NotificationCompat.MediaStyle
 import androidx.media.session.MediaButtonReceiver
-import app.gyrolet.mpvrx.BuildConfig
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.data.lyrics.LyricsTranslationService
 import app.gyrolet.mpvrx.database.entities.PlaybackStateEntity
@@ -53,7 +52,6 @@ import app.gyrolet.mpvrx.domain.playbackstate.repository.PlaybackStateRepository
 import app.gyrolet.mpvrx.domain.thumbnail.ThumbnailRepository
 import app.gyrolet.mpvrx.domain.thumbnail.getArtwork
 import app.gyrolet.mpvrx.domain.torrent.TorrentStreamingEngine
-import app.gyrolet.mpvrx.preferences.AdvancedPreferences
 import app.gyrolet.mpvrx.preferences.AudioPreferences
 import app.gyrolet.mpvrx.preferences.BrowserPreferences
 import app.gyrolet.mpvrx.preferences.GesturePreferences
@@ -65,6 +63,7 @@ import app.gyrolet.mpvrx.repository.lyrics.LyricsRepository
 import app.gyrolet.mpvrx.ui.components.AppToast
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.floating.FloatingLyricsController
+import app.gyrolet.mpvrx.utils.logging.Log
 import app.gyrolet.mpvrx.utils.media.PlaybackStateEvents
 import app.gyrolet.mpvrx.utils.storage.FileTypeUtils
 import `is`.xyz.mpv.MPVLib
@@ -75,27 +74,27 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.lang.ref.WeakReference
-import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.ceil
 
 /**
- * Background playback service for mpv with MediaSession integration.
- * On Android 16+ (API 36), uses progress-centric notifications with chapter segment indicators.
+ * Background playback service for mpv, modelled on mpv-android's BackgroundPlaybackService. While
+ * playback continues off the player screen it is a mediaPlayback foreground service whose plain
+ * MediaStyle notification (previous, play/pause, next) points to this service's MediaSession. That
+ * session is the app's only one: the player binds this service while it is on screen, so system
+ * and Bluetooth controls keep working there without a notification, exactly as in mpv-android.
  */
 class MediaPlaybackService :
   MediaBrowserServiceCompat(),
@@ -107,23 +106,25 @@ class MediaPlaybackService :
     // Final state saves must outlive serviceScope, which is cancelled during teardown.
     private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private const val NOTIFICATION_ID = 1
-    private const val NOTIFICATION_CHANNEL_ID = "mpvrx_playback_channel"
+
+    // mpv-android's minimum-importance background playback channel.
+    private const val NOTIFICATION_CHANNEL_ID = "mpvrx_background_playback"
+    private val LEGACY_NOTIFICATION_CHANNEL_IDS = listOf("mpvrx_media_playback", "mpvrx_playback_channel")
     private const val PLAYBACK_STATE_SAVE_INTERVAL_MS = 5000L
-    private const val PROGRESS_NOTIFICATION_UPDATE_INTERVAL_MS = 2000L
-    private const val MEDIA_NOTIFICATION_UPDATE_INTERVAL_MS = 1000L
+    private const val MEDIA_SESSION_UPDATE_INTERVAL_MS = 1000L
+
+    // Scrubbing jumps the position on every step. Jumps republish at most this often, the last one late.
+    private const val POSITION_JUMP_PUBLISH_INTERVAL_MS = 500L
     private const val MEDIA_SESSION_DRIFT_TOLERANCE_SECONDS = 2.0
     private const val MAX_MEDIA_SESSION_QUEUE_ITEMS = 200
     private const val VIDEO_CONTENT_INTENT_REQUEST_CODE = 1100
     private const val AUDIO_CONTENT_INTENT_REQUEST_CODE = 1101
-    private val DEFAULT_ACCENT_COLOR = Color.rgb(214, 220, 228)
     const val ACTION_OPEN_PLAYER = "app.gyrolet.mpvrx.action.OPEN_PLAYER_FROM_NOTIFICATION"
     const val ACTION_NOTIFICATION_PREVIOUS = "app.gyrolet.mpvrx.action.NOTIFICATION_PREVIOUS"
     const val ACTION_NOTIFICATION_PLAY_PAUSE = "app.gyrolet.mpvrx.action.NOTIFICATION_PLAY_PAUSE"
     const val ACTION_NOTIFICATION_NEXT = "app.gyrolet.mpvrx.action.NOTIFICATION_NEXT"
     const val ACTION_NOTIFICATION_SHUFFLE = "app.gyrolet.mpvrx.action.NOTIFICATION_SHUFFLE"
     const val ACTION_NOTIFICATION_FAVORITE = "app.gyrolet.mpvrx.action.NOTIFICATION_FAVORITE"
-    const val ACTION_NOTIFICATION_MEDIA_FAVORITE = "app.gyrolet.mpvrx.action.NOTIFICATION_MEDIA_FAVORITE"
-    const val ACTION_NOTIFICATION_CLOSE = "app.gyrolet.mpvrx.action.NOTIFICATION_CLOSE"
     const val ACTION_NOTIFICATION_STOP = "app.gyrolet.mpvrx.action.NOTIFICATION_STOP"
     const val EXTRA_EXTERNAL_DISPLAY_ACTIVE = "external_display_active"
 
@@ -131,35 +132,72 @@ class MediaPlaybackService :
     internal var thumbnail: Bitmap? = null
 
     @Volatile
-    private var isServiceRunning = false
-
-    @Volatile
     private var activeInstance: MediaPlaybackService? = null
 
-    private val _foregroundActive = MutableStateFlow(false)
-    internal val foregroundActive = _foregroundActive.asStateFlow()
+    /**
+     * Set from the moment playback leaves the player screen until it is back on screen or ends. As
+     * in mpv-android, where the started service is the notification, nothing else decides whether
+     * the notification is shown.
+     */
+    @Volatile
+    private var backgroundRequested = false
 
-    private fun publishForegroundActive() {
-      _foregroundActive.value = isForegroundActive()
+    // mpv-android's stopServiceHandler: the player's return to the screen stops the service late.
+    private const val STOP_BACKGROUND_DELAY_MS = 1_000L
+    private val stopBackgroundHandler = Handler(Looper.getMainLooper())
+    private val stopBackgroundRunnable = Runnable { stopBackground() }
+
+    /**
+     * mpv-android's onPause: playback goes on off the player screen, so the service starts and
+     * always posts its notification. Call it while the app is still visible. Like mpv-android, a
+     * start cancels the stop still pending from the player's last return to the screen.
+     */
+    internal fun startBackground(
+      context: Context,
+      intent: Intent,
+    ): Boolean {
+      stopBackgroundHandler.removeCallbacks(stopBackgroundRunnable)
+      backgroundRequested = true
+      return runCatching { ContextCompat.startForegroundService(context, intent) }
+        .onFailure { error ->
+          backgroundRequested = false
+          Log.e(TAG, "Could not start the playback service", error)
+        }.isSuccess
     }
 
     /**
-     * True only while playback is detached from the foreground Activity.
-     *
-     * PlayerActivity historically used this query in onStart() as a signal to destroy the
-     * playback service. Keeping the physical service alive while the Activity owns the surface
-     * avoids tearing down and recreating the MediaSession/foreground notification on every
-     * notification tap. This mirrors the single long-lived notification-owner model used by
-     * MediaSessionService-style players.
+     * mpv-android's onResume: the player is on screen again, so the notification goes after a short
+     * delay. A quick trip away and back keeps it, and a start still on its way is answered first.
      */
-    fun isRunning(): Boolean = isServiceRunning && !activityForeground
+    internal fun stopBackgroundDelayed() {
+      stopBackgroundHandler.removeCallbacks(stopBackgroundRunnable)
+      stopBackgroundHandler.postDelayed(stopBackgroundRunnable, STOP_BACKGROUND_DELAY_MS)
+    }
+
+    /**
+     * The notification goes now: the delay after the player's return ran out, or the player closed.
+     * A bound service stays alive for the MediaSession, and a start still on its way removes its own
+     * card.
+     */
+    internal fun stopBackground() {
+      stopBackgroundHandler.removeCallbacks(stopBackgroundRunnable)
+      backgroundRequested = false
+      activeInstance?.leaveForeground("background playback ended")
+    }
+
+    private val foregroundActiveState = MutableStateFlow(false)
+    internal val foregroundActive = foregroundActiveState.asStateFlow()
+
+    private fun publishForegroundActive() {
+      foregroundActiveState.value = isForegroundActive()
+    }
 
     fun isForegroundActive(): Boolean =
       activeInstance?.let { service ->
         service.foregroundReady && !activityForeground && !service.handingBackToActivity
       } == true
 
-    /** True once the service owns the foreground notification, independent of Activity focus. */
+    /** True while the service shows the background notification for playback off the player screen. */
     internal fun isNotificationOwnerReady(): Boolean = activeInstance?.foregroundReady == true
 
     /**
@@ -187,22 +225,10 @@ class MediaPlaybackService :
         publishForegroundActive()
       }
 
-    internal fun relinquishMediaSessionToActivity() {
-      activeInstance?.deactivateMediaSession()
-    }
-
     internal fun takeAudioOwnershipForDetachedPlayback(): Boolean = activeInstance?.takeAudioOwnership() == true
 
-    private val inAppPlayerVisible = MutableStateFlow(false)
-
-    /**
-     * The in-app music sheet shows the full player while the service keeps owning playback. While
-     * it is visible, turning background playback off means "stop once I leave", as it does in
-     * PlayerActivity, instead of stopping the playback the user is looking at.
-     */
-    internal fun setInAppPlayerVisible(visible: Boolean) {
-      inAppPlayerVisible.value = visible
-    }
+    /** A play action by the user: takes focus back even from an app that only borrowed it. */
+    internal fun reclaimAudioFocusForPlay(): Boolean = activeInstance?.takeAudioOwnership(reclaim = true) == true
 
     // In-app full player transport. It shares the detached owner's queue handling, notification
     // updates and forced state saves, exactly like the notification and media-session controls.
@@ -233,7 +259,13 @@ class MediaPlaybackService :
       }
     }
 
-    internal fun isActivityHandoffInProgress(): Boolean = activeInstance?.handingBackToActivity == true
+    /**
+     * Only the window between a handoff request and the Activity reaching the foreground. Once the
+     * player is on screen it owns audio focus again, and a focus loss there (another app playing)
+     * must pause it instead of being mistaken for the service's handoff.
+     */
+    internal fun isActivityHandoffInProgress(): Boolean =
+      !activityForeground && activeInstance?.handingBackToActivity == true
 
     /** Releases every service-owned MPV access before an Activity destroys the global core. */
     internal fun prepareForMpvShutdown() {
@@ -246,41 +278,38 @@ class MediaPlaybackService :
     internal fun stopForTerminalDismissal() {
       val service = activeInstance
       if (service != null && !service.mpvAccessReleased) {
-        service.stopPlaybackAndService(force = true)
+        // The dismissed picture-in-picture player is already closing itself.
+        service.stopPlaybackAndService(force = true, closeVisiblePlayer = false)
       } else {
         PlaybackSession.stop(clearQueue = true)
       }
     }
 
-    internal fun stopExternalDisplayBackground() {
-      activeInstance?.let { service ->
-        service.stopForegroundNotification()
-        service.stopSelf()
+    private fun createNotificationChannel(context: Context) {
+      val manager = context.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+      LEGACY_NOTIFICATION_CHANNEL_IDS.forEach { id ->
+        runCatching { manager.deleteNotificationChannel(id) }
+          .onFailure { error -> Log.w(TAG, "Could not delete the old notification channel $id", error) }
       }
-    }
-
-    fun createNotificationChannel(context: Context) {
       val channel =
         NotificationChannel(
           NOTIFICATION_CHANNEL_ID,
           context.getString(R.string.notification_channel_name),
-          NotificationManager.IMPORTANCE_LOW,
+          NotificationManager.IMPORTANCE_MIN,
         ).apply {
           description = context.getString(R.string.notification_channel_description)
           setShowBadge(false)
           enableLights(false)
           enableVibration(false)
+          setSound(null, null)
         }
-
-      (context.getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
-        .createNotificationChannel(channel)
+      manager.createNotificationChannel(channel)
     }
   }
 
   private val binder = MediaPlaybackBinder()
   private lateinit var mediaSession: MediaSessionCompat
   private val playerPreferences: PlayerPreferences by inject()
-  private val advancedPreferences: AdvancedPreferences by inject()
   private val audioPreferences: AudioPreferences by inject()
   private val browserPreferences: BrowserPreferences by inject()
   private val thumbnailRepository: ThumbnailRepository by inject()
@@ -306,6 +335,7 @@ class MediaPlaybackService :
   private var mediaIdentifier = ""
   private var mediaTitle = ""
   private var mediaArtist = ""
+  private var mediaAlbum = ""
   private var mediaUri: String? = null
   private var activeArtworkUri: String? = null
   private var paused = false
@@ -315,42 +345,53 @@ class MediaPlaybackService :
 
   // Playlist state — mirrored from PlayerActivity so the notification intent can restore it
   private var notificationIsAudio: Boolean = false
+
   @Volatile
-  private var lastNotificationUpdateTime = 0L
+  private var lastSessionUpdateTime = 0L
+
   @Volatile
   private var lastPublishedPositionSeconds = 0.0
+
   @Volatile
   private var lastPlaybackStateSaveTime = 0L
 
   // What the MediaSession last told the system, which extrapolates position from it.
   @Volatile
   private var sessionPositionSeconds = 0.0
+
   @Volatile
   private var sessionPositionUpdatedAt = 0L
+
   @Volatile
   private var sessionPositionSpeed = 0f
 
   // Transport actions never change; creating a PendingIntent is a binder call per notification.
   private val transportIntents = java.util.concurrent.ConcurrentHashMap<String, PendingIntent>()
 
-  // Chapter & progress state for progress-centric notification
-  private var chapters: List<ChapterNode> = emptyList()
-  private var currentChapterIndex: Int = -1
+  // Timeline state published through the MediaSession.
   @Volatile
   private var currentPositionSeconds: Double = 0.0
   private var mediaDurationSeconds: Double = 0.0
-  private var accentColor: Int = DEFAULT_ACCENT_COLOR
-  private var accentColorDim: Int = ColorUtils.setAlphaComponent(DEFAULT_ACCENT_COLOR, 90)
-  private var accentColorDone: Int = ColorUtils.blendARGB(DEFAULT_ACCENT_COLOR, Color.BLACK, 0.28f)
-  private var lastPaletteThumbnail: Bitmap? = null
   private var lastThumbnailSource: WeakReference<Bitmap>? = null
-  private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  // Replaced when a released instance is re-armed for new playback (rearmAfterMpvRelease).
+  private var serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var playbackStateSaveJob: Job? = null
-  private var favoriteStateJob: Job? = null
+
+  // Only touched from the libmpv event thread.
+  private var positionJumpPublishJob: Job? = null
   private var favoriteActionJob: Job? = null
-  private val mediaFavoriteActionMutex = Mutex()
+
   @Volatile private var mpvAccessReleased = false
-  @Volatile private var isCurrentFavorite = false
+
+  // A core shutdown clears PlaybackSession's observers; the restarted core needs this one again.
+  private var mpvObserverRegistered = false
+
+  // The latest start, so leaving the foreground never stops a start that is still on its way.
+  private var lastStartId = 0
+
+  // Detached during an mpv shutdown; kept to attach again when the instance is re-armed.
+  private var sessionCallback: MediaSessionCompat.Callback? = null
   private var usesAudioBackgroundPlayback = false
     set(value) {
       if (field != value) {
@@ -383,8 +424,7 @@ class MediaPlaybackService :
   private var noisyReceiverRegistered = false
   private var playbackObserversStarted = false
   private var handledEofGeneration: Long? = null
-  @Volatile
-  private var lastForegroundNotification: Notification? = null
+
   @Volatile
   private var foregroundReady = false
     set(value) {
@@ -406,7 +446,8 @@ class MediaPlaybackService :
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
           hasAudioFocus = false
           resumeAfterFocusGain =
-            resumeAfterFocusGain || PlaybackSession.getPropertyBoolean("pause") == false
+            resumeAfterFocusGain ||
+            PlaybackSession.getPropertyBoolean("pause") == false
           PlaybackSession.setPropertyBoolean("pause", true)
         }
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
@@ -445,7 +486,16 @@ class MediaPlaybackService :
     fun getService() = this@MediaPlaybackService
   }
 
-  fun isForegroundReady(): Boolean = foregroundReady
+  // The bound full player, told when a stop ends playback while it is on screen.
+  private var playerActivity: WeakReference<PlayerActivity>? = null
+
+  internal fun attachPlayerActivity(activity: PlayerActivity) {
+    playerActivity = WeakReference(activity)
+  }
+
+  internal fun detachPlayerActivity(activity: PlayerActivity) {
+    if (playerActivity?.get() === activity) playerActivity = null
+  }
 
   private fun updateExternalDisplayWakeLock(active: Boolean) {
     if (active) {
@@ -465,15 +515,21 @@ class MediaPlaybackService :
   @Synchronized
   private fun updatePlaybackWakeLock() {
     val state = PlaybackSession.state.value
-    val shouldHold = foregroundReady && !mpvAccessReleased && !activityForeground &&
-      !handingBackToActivity && !state.paused && state.currentItem != null &&
-      state.phase in setOf(PlaybackPhase.LOADING, PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
+    val shouldHold =
+      foregroundReady &&
+        !mpvAccessReleased &&
+        !activityForeground &&
+        !handingBackToActivity &&
+        !state.paused &&
+        state.currentItem != null &&
+        state.phase in setOf(PlaybackPhase.LOADING, PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
     runCatching {
       if (shouldHold) {
-        val wakeLock = playbackWakeLock ?: (getSystemService(POWER_SERVICE) as PowerManager)
-          .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:background-playback")
-          .apply { setReferenceCounted(false) }
-          .also { playbackWakeLock = it }
+        val wakeLock =
+          playbackWakeLock ?: (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:background-playback")
+            .apply { setReferenceCounted(false) }
+            .also { playbackWakeLock = it }
         // A movie can outlive any fixed timeout; pause/stop/handoff/shutdown release this lock.
         if (!wakeLock.isHeld) wakeLock.acquire()
       } else {
@@ -482,28 +538,20 @@ class MediaPlaybackService :
     }.onFailure { error -> Log.e(TAG, "Could not update background playback wake lock", error) }
   }
 
-  private fun deactivateMediaSession() {
-    foregroundReady = false
-    if (::mediaSession.isInitialized) mediaSession.isActive = false
-  }
-
   override fun onCreate() {
     super.onCreate()
     Log.d(TAG, "Service created")
 
     activeInstance = this
-    isServiceRunning = true
     mpvAccessReleased = false
     handingBackToActivity = false
 
-    // Ensure notification channel exists before starting foreground service
+    // The channel must exist before startForeground(). The session lives as long as this service,
+    // bound by the player on screen and started when playback goes on off screen.
     createNotificationChannel(this)
-
-    // A bind can arrive before onStartCommand. Promote before session setup or any
-    // playback work so that cold starts also meet Android's foreground deadline.
-    if (!startForegroundNotification(useStartupNotification = true)) {
-      stopSelf()
-    }
+    setupMediaSession()
+    startPlaybackObservers()
+    publishSession()
   }
 
   private fun startPlaybackObservers() {
@@ -511,46 +559,70 @@ class MediaPlaybackService :
     playbackObserversStarted = true
     serviceScope.launch {
       audioPreferences.floatingLyricsEnabled.changes().distinctUntilChanged().collect { wanted ->
-        if (!wanted || app.gyrolet.mpvrx.utils.device.DeviceFormFactor.isTelevision(this@MediaPlaybackService)) {
+        if (!wanted ||
+          app.gyrolet.mpvrx.utils.device.DeviceFormFactor
+            .isTelevision(this@MediaPlaybackService)
+        ) {
           stopFloatingLyrics()
           return@collect
         }
         if (floatingLyrics != null) return@collect
-        val controller = FloatingLyricsController(
-          context = this@MediaPlaybackService,
-          preferences = audioPreferences,
-          playerPreferences = playerPreferences,
-          lyricsRepository = lyricsRepository,
-          translations = lyricsTranslationService,
-          thumbnails = thumbnailRepository,
-          scope = serviceScope,
-          isAudio = { resolveNotificationIsAudio(it, usesAudioBackgroundPlayback) },
-          openPlayer = {
-            if (!mpvAccessReleased) {
-              try {
-                buildContentIntent().send()
-              } catch (error: PendingIntent.CanceledException) {
-                Log.e(TAG, "Could not open the player from floating lyrics", error)
-                AppToast.makeText(this@MediaPlaybackService, R.string.floating_lyrics_unavailable, AppToast.LENGTH_LONG).show()
+        val controller =
+          FloatingLyricsController(
+            context = this@MediaPlaybackService,
+            preferences = audioPreferences,
+            playerPreferences = playerPreferences,
+            lyricsRepository = lyricsRepository,
+            translations = lyricsTranslationService,
+            thumbnails = thumbnailRepository,
+            scope = serviceScope,
+            isAudio = { resolveNotificationIsAudio(it, usesAudioBackgroundPlayback) },
+            openPlayer = {
+              if (!mpvAccessReleased) {
+                try {
+                  buildContentIntent().send()
+                } catch (error: PendingIntent.CanceledException) {
+                  Log.e(TAG, "Could not open the player from floating lyrics", error)
+                  AppToast
+                    .makeText(
+                      this@MediaPlaybackService,
+                      R.string.floating_lyrics_unavailable,
+                      AppToast.LENGTH_LONG,
+                    ).show()
+                }
               }
-            }
-          },
-          togglePlay = {
-            if (!mpvAccessReleased && ::mediaSession.isInitialized) {
-              if (PlaybackSession.state.value.paused) mediaSession.controller.transportControls.play()
-              else mediaSession.controller.transportControls.pause()
-            }
-          },
-          previous = {
-            if (!mpvAccessReleased && ::mediaSession.isInitialized) mediaSession.controller.transportControls.skipToPrevious()
-          },
-          next = {
-            if (!mpvAccessReleased && ::mediaSession.isInitialized) mediaSession.controller.transportControls.skipToNext()
-          },
-          seek = {
-            if (!mpvAccessReleased && ::mediaSession.isInitialized) mediaSession.controller.transportControls.seekTo(it)
-          },
-        )
+            },
+            togglePlay = {
+              if (!mpvAccessReleased && ::mediaSession.isInitialized) {
+                if (PlaybackSession.state.value.paused) {
+                  mediaSession.controller.transportControls.play()
+                } else {
+                  mediaSession.controller.transportControls.pause()
+                }
+              }
+            },
+            previous = {
+              if (!mpvAccessReleased &&
+                ::mediaSession.isInitialized
+              ) {
+                mediaSession.controller.transportControls.skipToPrevious()
+              }
+            },
+            next = {
+              if (!mpvAccessReleased &&
+                ::mediaSession.isInitialized
+              ) {
+                mediaSession.controller.transportControls.skipToNext()
+              }
+            },
+            seek = {
+              if (!mpvAccessReleased &&
+                ::mediaSession.isInitialized
+              ) {
+                mediaSession.controller.transportControls.seekTo(it)
+              }
+            },
+          )
         floatingLyrics = controller
         controller.start()
       }
@@ -570,12 +642,39 @@ class MediaPlaybackService :
     }
 
     serviceScope.launch {
+      // The session and notification mirror playback: a file that finishes loading, buffers, or
+      // restores a paused position does not always emit a separate pause event. As on mpv-android,
+      // only a core shutdown takes the notification down here; loading, a stop in progress or an
+      // error keep it. Playback that ends (close, stop, end of queue) leaves through its own path.
+      PlaybackSession.state
+        .map { Triple(it.generation, it.phase, it.paused to it.bufferingReason) }
+        .distinctUntilChanged()
+        .collect { (_, phase, _) ->
+          ensureMpvObserver(phase)
+          val state = PlaybackSession.state.value
+          val pauseChanged = paused != state.paused
+          paused = state.paused
+          updateMediaSessionPlaybackState()
+          if (phase == PlaybackPhase.UNINITIALIZED) {
+            // mpv-android stops its service when mpv shuts down.
+            if (foregroundReady) {
+              backgroundRequested = false
+              leaveForeground("the player core shut down")
+            }
+            return@collect
+          }
+          if (pauseChanged) updateNotification()
+        }
+    }
+
+    serviceScope.launch {
       audioPreferences.ignoreAudioFocus.changes().distinctUntilChanged().collect { ignore ->
         if (mpvAccessReleased) return@collect
         if (ignore) {
           abandonAudioOwnership()
         } else if (canHandleDetachedTransport() &&
-          PlaybackSession.getPropertyBoolean("pause") == false && !takeAudioOwnership()
+          PlaybackSession.getPropertyBoolean("pause") == false &&
+          !takeAudioOwnership()
         ) {
           PlaybackSession.setPropertyBoolean("pause", true)
         }
@@ -583,27 +682,18 @@ class MediaPlaybackService :
     }
 
     serviceScope.launch {
-      combine(
-        PlaybackSession.videoBackgroundPlaybackEnabled,
-        audioPreferences.audioBackgroundPlayback.changes(),
-        PlaybackSession.state,
-        inAppPlayerVisible,
-      ) { _, audioEnabled, playbackState, inAppVisible ->
-        when {
-          inAppVisible -> true
-          playbackState.currentItem?.audiobook != null -> true
-          playbackState.currentItem?.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO -> audioEnabled
-          playbackState.currentItem?.declaredMediaKind() == DeclaredPlaybackMediaKind.VIDEO ->
-            audioPreferences.getVideoBackgroundPlayback(PlaybackSession.videoBackgroundPlaybackId(playbackState))
-          usesAudioBackgroundPlayback -> audioEnabled
-          else -> audioPreferences.getVideoBackgroundPlayback(PlaybackSession.videoBackgroundPlaybackId(playbackState))
-        }
-      }.distinctUntilChanged().drop(1).collect { enabled ->
-        if (!enabled) {
-          Log.d(TAG, "Background playback disabled; stopping service")
+      // Audio always keeps playing in the background. Turning the video switch off ends a video
+      // that is already playing there.
+      playerPreferences.videoBackgroundPlayback.changes().distinctUntilChanged().drop(1).collect { enabled ->
+        val item = PlaybackSession.state.value.currentItem
+        val isAudio =
+          item != null && (item.audiobook != null || resolveNotificationIsAudio(item, usesAudioBackgroundPlayback))
+        // Only a video that already plays detached; a player on screen or a projected video keeps it.
+        if (!enabled && !isAudio && canHandleDetachedTransport() && externalDisplayWakeLock?.isHeld != true) {
+          Log.d(TAG, "Video background playback disabled; stopping service")
           stopDetachedPlaybackIfNeeded()
-          stopForegroundNotification()
-          stopSelf()
+          backgroundRequested = false
+          leaveForeground("video background playback was switched off")
         }
       }
     }
@@ -639,47 +729,54 @@ class MediaPlaybackService :
       thumbnailRepository.cacheRevision.drop(1).collect {
         replaceOwnedThumbnail(null)
         updateMediaSessionMetadata()
-        updateNotification()
         MediaPlayerWidget.clearArtworkCache()
         MediaPlayerWidget.requestUpdate(this@MediaPlaybackService)
-        PlaybackSession.queue.value.currentItem?.let(::loadSessionArtwork)
+        PlaybackSession.queue.value.currentItem
+          ?.let(::loadSessionArtwork)
       }
     }
 
-    serviceScope.launch {
-      advancedPreferences.notificationStyle.changes().drop(1).collect {
-        if (!notificationsEnabled()) {
-          stopDetachedPlaybackIfNeeded()
-          stopForegroundNotification()
-          stopSelf()
-        } else {
-          updateMediaSessionPlaybackState()
-          syncMediaSessionVisibility()
-          updateNotification()
-        }
-      }
-    }
+    registerMpvObserver()
+  }
 
-    // Only add MPV observer if MPV is initialized
+  /** Like mpv-android's service, this one follows mpv itself; a restarted core needs it again. */
+  private fun registerMpvObserver() {
+    if (mpvObserverRegistered || mpvAccessReleased || !PlaybackSession.isInitialized) return
     try {
       PlaybackSession.addObserver(this)
       PlaybackSession.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
       PlaybackSession.observeProperty("media-title", MPVLib.MpvFormat.MPV_FORMAT_STRING)
       PlaybackSession.observeProperty("metadata/by-key/artist", MPVLib.MpvFormat.MPV_FORMAT_STRING)
+      PlaybackSession.observeProperty("metadata/by-key/album", MPVLib.MpvFormat.MPV_FORMAT_STRING)
       PlaybackSession.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
       PlaybackSession.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
       PlaybackSession.observeProperty("speed", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
-      PlaybackSession.observeProperty("chapter", MPVLib.MpvFormat.MPV_FORMAT_INT64)
       PlaybackSession.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+      mpvObserverRegistered = true
       Log.d(TAG, "MPV observer registered")
     } catch (e: Exception) {
       Log.e(TAG, "Error registering MPV observer", e)
     }
   }
 
+  /** A core shutdown clears PlaybackSession's observers, so the next core gets this one again. */
+  private fun ensureMpvObserver(phase: PlaybackPhase) {
+    if (phase == PlaybackPhase.UNINITIALIZED || phase == PlaybackPhase.INITIALIZING) {
+      mpvObserverRegistered = false
+      return
+    }
+    registerMpvObserver()
+  }
+
   override fun onBind(intent: Intent): IBinder? {
     setupMediaSession()
-    return if (intent.action == MediaBrowserServiceCompat.SERVICE_INTERFACE) super.onBind(intent) else binder
+    if (intent.action == MediaBrowserServiceCompat.SERVICE_INTERFACE) return super.onBind(intent)
+    // The player on screen binds this service for the app's only MediaSession (mpv-android keeps
+    // its session in the player); a closing player may have released this instance just before.
+    if (mpvAccessReleased && PlaybackSession.state.value.currentItem != null) rearmAfterMpvRelease()
+    startPlaybackObservers()
+    publishSession()
+    return binder
   }
 
   @SuppressLint("ForegroundServiceType")
@@ -688,151 +785,127 @@ class MediaPlaybackService :
     flags: Int,
     startId: Int,
   ): Int {
-    Log.d(TAG, "Service starting with startId: $startId")
-
-    // Acknowledge EVERY startForegroundService request, including repeated starts and stop
-    // actions. foregroundReady describes playback ownership, not the system's pending start.
-    // Reuse the last notification without querying MPV or rebuilding artwork on this path.
-    if (!startForegroundNotification(useStartupNotification = true)) {
-      stopForegroundNotification()
-      stopSelf(startId)
-      return START_NOT_STICKY
-    }
-
-    if (!PlaybackSession.isInitialized) {
-      Log.w(TAG, "Ignoring playback service start without a live playback session")
-      stopForegroundNotification()
-      stopSelf(startId)
-      return START_NOT_STICKY
-    }
-
+    Log.d(TAG, "Service starting with startId: $startId action=${intent?.action}")
+    lastStartId = startId
     setupMediaSession()
+    // A new player can start this instance right after a closing player released it.
+    if (mpvAccessReleased && PlaybackSession.state.value.currentItem != null) rearmAfterMpvRelease()
     startPlaybackObservers()
+    intent?.let(::applyStartExtras)
+    refreshPlaybackSnapshot()
+    publishSession()
+    val hasMedia = hasSessionMedia()
+    // A widget, mini player or media button pressed while no player is on screen controls playback
+    // off the player screen, which always keeps its notification.
+    if (intent?.action != null && !activityForeground && hasMedia) backgroundRequested = true
 
-    // Handle media button events
-    intent?.let {
-      when (it.action) {
-        ACTION_NOTIFICATION_PREVIOUS -> {
-          playPreviousFromSession()
-          if (foregroundReady) return START_NOT_STICKY
-        }
-        ACTION_NOTIFICATION_PLAY_PAUSE -> {
-          togglePlaybackFromNotification()
-          if (foregroundReady) return START_NOT_STICKY
-        }
-        ACTION_NOTIFICATION_NEXT -> {
-          playNextFromSession()
-          if (foregroundReady) return START_NOT_STICKY
-        }
-        ACTION_NOTIFICATION_SHUFFLE -> {
-          if (canHandleTransportAction()) {
-            val queueState = PlaybackSession.queue.value
-            PlaybackSession.setShuffleEnabled(!queueState.shuffleEnabled)
-            refreshTransportControls()
-          }
-          if (foregroundReady) return START_NOT_STICKY
-        }
-        ACTION_NOTIFICATION_FAVORITE -> {
-          toggleCurrentItemFavorite()
-          if (foregroundReady) return START_NOT_STICKY
-        }
-        ACTION_NOTIFICATION_MEDIA_FAVORITE -> {
-          toggleCurrentMediaNotificationFavorite()
-          if (foregroundReady) return START_NOT_STICKY
-        }
-        ACTION_NOTIFICATION_CLOSE,
-        ACTION_NOTIFICATION_STOP,
-        -> {
-          stopPlaybackAndService(force = true)
-          return START_NOT_STICKY
-        }
-        else -> MediaButtonReceiver.handleIntent(mediaSession, it)
-      }
-
-      val title = it.getStringExtra("media_title")
-      if (it.hasExtra(EXTRA_EXTERNAL_DISPLAY_ACTIVE)) {
-        updateExternalDisplayWakeLock(it.getBooleanExtra(EXTRA_EXTERNAL_DISPLAY_ACTIVE, false))
-      }
-      val artist = it.getStringExtra("media_artist")
-      val uri = it.getStringExtra("media_uri")
-      val identifier = it.getStringExtra("media_identifier")
-      if (it.hasExtra("audio_background_playback")) {
-        val isAudio = it.getBooleanExtra("audio_background_playback", false)
-        usesAudioBackgroundPlayback = isAudio
-        notificationIsAudio = isAudio
-      }
-
-      if (!title.isNullOrBlank()) {
-        mediaTitle = FileTypeUtils.stripExtension(title)
-        mediaArtist = artist ?: ""
-        Log.d(TAG, "Media info from intent: $mediaTitle")
-      }
-      if (!identifier.isNullOrBlank()) {
-        mediaIdentifier = identifier
-      }
-      if (!uri.isNullOrBlank()) {
-        mediaUri = uri
-      }
-    }
-
-    // Fallback: Read current state from MPV if not provided via intent
-    if (mediaTitle.isBlank()) {
-      mediaTitle = FileTypeUtils.stripExtension(PlaybackSession.getPropertyString("media-title") ?: "")
-      mediaArtist = PlaybackSession.getPropertyString("metadata/by-key/artist") ?: ""
-    }
-
-    paused = PlaybackSession.getPropertyBoolean("pause") == true
-    playbackSpeed =
-      PlaybackSession
-        .getPropertyDouble("speed")
-        ?.toFloat()
-        ?.takeIf { it.isFinite() && it > 0f }
-        ?: 1.0f
-    mediaDurationSeconds = runCatching { PlaybackSession.getPropertyDouble("duration") }.getOrNull() ?: 0.0
-    currentPositionSeconds = runCatching { PlaybackSession.getPropertyDouble("time-pos") }.getOrNull() ?: 0.0
-    currentChapterIndex = runCatching { PlaybackSession.getPropertyInt("chapter") }.getOrNull() ?: -1
-
-    // Only take audio ownership for a truly detached session. Notification re-entry first moves
-    // the process-wide session back to READY and/or marks a handoff. Re-requesting focus from the
-    // service in that window can make PlayerActivity receive AUDIOFOCUS_LOSS and pause the video.
-    val sessionState = PlaybackSession.state.value
-    val shouldTakeDetachedAudioFocus =
-      sessionState.phase == PlaybackPhase.BACKGROUND &&
-        !sessionState.surfaceAttached &&
-        !activityForeground &&
-        !handingBackToActivity
-    if (shouldTakeDetachedAudioFocus && !takeAudioOwnership()) {
-      PlaybackSession.setPropertyBoolean("pause", true)
-    }
-
-    refreshNotificationPalette()
-
-    updateMediaSessionMetadata()
-    updateMediaSessionPlaybackState()
-
-    if (!notificationsEnabled()) {
-      Log.d(TAG, "Notification style disabled, stopping playback service")
-      stopDetachedPlaybackIfNeeded()
-      stopForegroundNotification()
-      stopSelf()
-      return START_NOT_STICKY
-    }
-
+    // As in mpv-android, every start posts the notification and makes this a foreground service.
     if (!startForegroundNotification()) {
-      foregroundReady = false
-      mediaSession.isActive = false
       stopSelf(startId)
       return START_NOT_STICKY
     }
     foregroundReady = true
-    syncMediaSessionVisibility()
-    Log.d(TAG, "Foreground service started successfully")
-
+    if (backgroundRequested) {
+      // Detached playback takes audio focus only now: Android 15 refuses it before the promotion.
+      val session = PlaybackSession.state.value
+      val detached =
+        !session.paused && !session.surfaceAttached && !activityForeground && !handingBackToActivity
+      if (detached && !takeAudioOwnership()) {
+        paused = true
+        PlaybackSession.setPropertyBoolean("pause", true)
+      }
+    } else {
+      // The player was back on screen before this start arrived (mpv-android's delayed stop), or a
+      // widget or media button started this service with no background playback to show.
+      leaveForeground("no playback runs off the player screen", startId)
+    }
+    // A button with nothing loaded does nothing; above all it must not take audio focus.
+    if (hasMedia) intent?.takeIf { it.action != null }?.let(::dispatchStartAction)
     return START_NOT_STICKY
   }
 
+  /** Widget, notification and mini player buttons arrive as start intents with an action. */
+  private fun dispatchStartAction(intent: Intent) {
+    when (intent.action) {
+      ACTION_NOTIFICATION_PREVIOUS -> playPreviousFromSession()
+      ACTION_NOTIFICATION_PLAY_PAUSE -> togglePlaybackFromNotification()
+      ACTION_NOTIFICATION_NEXT -> playNextFromSession()
+      ACTION_NOTIFICATION_SHUFFLE -> {
+        if (canHandleTransportAction()) {
+          PlaybackSession.setShuffleEnabled(!PlaybackSession.queue.value.shuffleEnabled)
+          refreshTransportControls()
+        }
+      }
+      ACTION_NOTIFICATION_FAVORITE -> toggleCurrentItemFavorite()
+      ACTION_NOTIFICATION_STOP -> stopPlaybackAndService(force = true)
+      else -> MediaButtonReceiver.handleIntent(mediaSession, intent)
+    }
+  }
+
+  /** Details the player sent with a start, used only while they describe the current item. */
+  private fun applyStartExtras(intent: Intent) {
+    if (intent.hasExtra(EXTRA_EXTERNAL_DISPLAY_ACTIVE)) {
+      updateExternalDisplayWakeLock(intent.getBooleanExtra(EXTRA_EXTERNAL_DISPLAY_ACTIVE, false))
+    }
+    val identifier = intent.getStringExtra("media_identifier")?.takeIf { it.isNotBlank() } ?: return
+    val current = PlaybackSession.state.value.currentItem ?: return
+    if (identifier != current.stableId) return
+    mediaIdentifier = identifier
+    intent.getStringExtra("media_uri")?.takeIf { it.isNotBlank() }?.let { mediaUri = it }
+    intent.getStringExtra("media_title")?.takeIf { it.isNotBlank() }?.let {
+      mediaTitle = FileTypeUtils.stripExtension(it)
+    }
+    intent.getStringExtra("media_artist")?.takeIf { it.isNotBlank() }?.let { mediaArtist = it }
+    if (intent.hasExtra("audio_background_playback")) {
+      val isAudio = intent.getBooleanExtra("audio_background_playback", false)
+      usesAudioBackgroundPlayback = isAudio
+      notificationIsAudio = isAudio
+    }
+  }
+
+  /** Reads the loaded file's state; main-thread reads use the session's cached properties. */
+  private fun refreshPlaybackSnapshot() {
+    val state = PlaybackSession.state.value
+    paused = state.paused
+    if (mediaTitle.isBlank()) {
+      mediaTitle = FileTypeUtils.stripExtension(PlaybackSession.getPropertyString("media-title").orEmpty())
+    }
+    if (mediaArtist.isBlank()) {
+      mediaArtist = PlaybackSession.getPropertyString("metadata/by-key/artist").orEmpty()
+    }
+    if (mediaAlbum.isBlank()) {
+      mediaAlbum = PlaybackSession.getPropertyString("metadata/by-key/album").orEmpty()
+    }
+    if (state.phase == PlaybackPhase.READY || state.phase == PlaybackPhase.BACKGROUND) {
+      playbackSpeed =
+        PlaybackSession.getPropertyDouble("speed")?.toFloat()?.takeIf { it.isFinite() && it > 0f } ?: playbackSpeed
+      PlaybackSession.getPropertyDouble("duration")?.takeIf { it.isFinite() && it > 0.0 }?.let {
+        mediaDurationSeconds =
+          it
+      }
+      PlaybackSession.getPropertyDouble("time-pos")?.takeIf { it.isFinite() && it >= 0.0 }?.let {
+        currentPositionSeconds =
+          it
+      }
+    }
+  }
+
+  /** Metadata, then state and activity: mpv-android's PlaybackStateCache.write order. */
+  private fun publishSession() {
+    updateMediaSessionMetadata()
+    updateMediaSessionPlaybackState()
+  }
+
+  private fun hasSessionMedia(): Boolean {
+    val session = PlaybackSession.state.value
+    return PlaybackSession.isInitialized &&
+      !mpvAccessReleased &&
+      session.currentItem != null &&
+      session.phase in setOf(PlaybackPhase.LOADING, PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
+  }
+
   @SuppressLint("ForegroundServiceType")
-  private fun startForegroundNotification(useStartupNotification: Boolean = false): Boolean =
+  private fun startForegroundNotification(): Boolean =
     try {
       val type =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -840,19 +913,29 @@ class MediaPlaybackService :
         } else {
           0
         }
-      val notification =
-        if (useStartupNotification) {
-          lastForegroundNotification ?: buildStartupNotification()
-        } else {
-          buildNotification()
-        }
-      ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
-      lastForegroundNotification = notification
+      ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type)
       true
     } catch (error: Exception) {
       Log.e(TAG, "Error starting foreground service", error)
       false
     }
+
+  /**
+   * mpv-android's stopService(): the notification goes and the start ends. A service the player
+   * still binds stays alive for the MediaSession; stopSelf(startId) leaves a newer start alone.
+   */
+  private fun leaveForeground(
+    reason: String,
+    startId: Int = lastStartId,
+  ) {
+    if (foregroundReady) Log.d(TAG, "Media notification removed: $reason")
+    foregroundReady = false
+    runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
+      .onFailure { error -> Log.e(TAG, "Error stopping foreground notification", error) }
+    runCatching { (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID) }
+      .onFailure { error -> Log.e(TAG, "Error canceling playback notification", error) }
+    stopSelf(startId)
+  }
 
   override fun onGetRoot(
     clientPackageName: String,
@@ -877,6 +960,12 @@ class MediaPlaybackService :
     serviceScope.launch {
       val resolvedTitle = FileTypeUtils.stripExtension(title)
       val resolvedIdentifier = identifier?.takeIf { it.isNotBlank() }
+      // A late sync from the player (artwork decoding, a fetched stream title) must never label
+      // the item that the queue has moved on to.
+      val currentId =
+        PlaybackSession.state.value.currentItem
+          ?.stableId
+      if (resolvedIdentifier != null && currentId != null && resolvedIdentifier != currentId) return@launch
       // A metadata-only Activity sync must not erase artwork already resolved for this queue item.
       // Item changes are cleared explicitly in applySessionItem before the next cover is loaded.
       val artworkChanged = thumbnail?.let(::replaceOwnedThumbnail) ?: false
@@ -892,11 +981,10 @@ class MediaPlaybackService :
       uri?.let { mediaUri = it }
       resolvedIdentifier?.let { mediaIdentifier = it }
       if (metadataChanged) {
-        refreshNotificationPalette()
         updateMediaSessionMetadata()
+        updateNotification()
       }
       updateMediaSessionPlaybackState()
-      updateNotification()
     }
   }
 
@@ -910,9 +998,8 @@ class MediaPlaybackService :
     val previous = thumbnail
     lastThumbnailSource = source?.let(::WeakReference)
     thumbnail = ownedCopy
-    if (lastPaletteThumbnail === previous) lastPaletteThumbnail = null
-    // Cached notifications can reference this bitmap; never repost recycled artwork.
-    lastForegroundNotification = null
+    // Notifications are rebuilt from current state on every post, so a recycled bitmap is never
+    // parcelled again.
     previous?.takeIf { it !== ownedCopy && !it.isRecycled }?.recycle()
     return previous !== ownedCopy
   }
@@ -922,7 +1009,12 @@ class MediaPlaybackService :
     usesAudioBackgroundPlayback = isAudio
   }
 
-  fun takeAudioOwnership(): Boolean {
+  /**
+   * Takes audio focus so other apps pause while mpvRx plays. [reclaim] is for a play action by the
+   * user: it asks again even while another app has only borrowed focus (a short sound or the
+   * assistant), so mpvRx wins. During a phone call the request fails and playback waits.
+   */
+  fun takeAudioOwnership(reclaim: Boolean = false): Boolean {
     if (audioPreferences.ignoreAudioFocus.get()) {
       abandonAudioOwnership()
       return true
@@ -931,7 +1023,7 @@ class MediaPlaybackService :
     // Do not request focus and bounce it back to PlayerActivity; that focus ping-pong is exactly
     // what can turn a notification tap into an unexpected pause.
     if (activityForeground || handingBackToActivity) return true
-    if (ownsAudioFocus) {
+    if (ownsAudioFocus && (hasAudioFocus || !reclaim)) {
       if (!hasAudioFocus) resumeAfterFocusGain = true
       return hasAudioFocus
     }
@@ -948,7 +1040,13 @@ class MediaPlaybackService :
         .build()
         .also { audioFocusRequest = it }
     hasAudioFocus = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-    ownsAudioFocus = hasAudioFocus
+    if (hasAudioFocus) {
+      ownsAudioFocus = true
+      resumeAfterFocusGain = false
+    } else if (ownsAudioFocus) {
+      // Still queued behind the borrower (a call); resume when it hands focus back.
+      resumeAfterFocusGain = true
+    }
     return hasAudioFocus
   }
 
@@ -1008,7 +1106,7 @@ class MediaPlaybackService :
   private fun handleMediaPlayAction(shouldPlay: Boolean) {
     when (gesturePreferences.mediaPlayGesture.get()) {
       SingleActionGesture.PlayPause -> {
-        if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership()) return
+        if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership(reclaim = true)) return
         PlaybackSession.setPropertyBoolean("pause", !shouldPlay)
         refreshTransportControls()
       }
@@ -1028,57 +1126,29 @@ class MediaPlaybackService :
     mediaIdentifier = item.stableId
     mediaTitle = FileTypeUtils.stripExtension(item.title.orEmpty()).ifBlank { getString(R.string.player_unknown_video) }
     mediaArtist = item.artist.orEmpty()
+    if (itemChanged) mediaAlbum = ""
     mediaUri = item.originalUri
     activeArtworkUri = item.artworkUri
     currentPositionSeconds = 0.0
     lastPublishedPositionSeconds = 0.0
-    mediaDurationSeconds = 0.0
-    paused = false
+    mediaDurationSeconds = item.durationSeconds?.takeIf { it > 0 }?.toDouble() ?: 0.0
+    paused = PlaybackSession.state.value.paused
     // Speed is core-wide and may remain unchanged across files, so no new property event is
     // guaranteed. Preserve the actual 2x/etc. rate used by Android's notification timeline.
     playbackSpeed =
       readMpvDouble("speed", playbackSpeed.toDouble())
-        .toFloat().takeIf { it.isFinite() && it > 0f } ?: 1.0f
-    isCurrentFavorite = false
+        .toFloat()
+        .takeIf { it.isFinite() && it > 0f } ?: 1.0f
     if (itemChanged || artworkChanged) {
-      chapters = emptyList()
-      currentChapterIndex = -1
       replaceOwnedThumbnail(null)
-      refreshNotificationPalette()
     }
     updateMediaSessionMetadata()
     updateMediaSessionPlaybackState()
     updateNotification()
     loadSessionArtwork(item)
-    refreshFavoriteState(item)
   }
 
-  private fun refreshFavoriteState(item: PlaybackItem) {
-    favoriteStateJob?.cancel()
-    val expectedIdentifier = item.stableId
-    val favoritePath = item.originalUri.ifBlank { item.playableUri }
-    val isAudio = resolveNotificationIsAudio(item, notificationIsAudio)
-    if (favoritePath.isBlank()) {
-      if (isCurrentFavorite) {
-        isCurrentFavorite = false
-        refreshTransportControls()
-      }
-      return
-    }
-    favoriteStateJob =
-      serviceScope.launch {
-        playlistRepository.observeIsFavorite(favoritePath, isAudio).collect { favorite ->
-          if (mediaIdentifier == expectedIdentifier) {
-            if (isCurrentFavorite != favorite) {
-              isCurrentFavorite = favorite
-              refreshTransportControls()
-            }
-          }
-        }
-      }
-  }
-
-  /** Existing Progress-with-Chapters favorite path. Keep its behavior isolated and unchanged. */
+  /** The home-screen widget's favorite toggle. */
   private fun toggleCurrentItemFavorite() {
     if (favoriteActionJob?.isActive == true) return
     val item = PlaybackSession.queue.value.currentItem ?: return
@@ -1097,52 +1167,23 @@ class MediaPlaybackService :
       }
   }
 
-  /** Media notification favorite path: serialize taps and publish the resulting state immediately. */
-  private fun toggleCurrentMediaNotificationFavorite() {
-    val item = PlaybackSession.queue.value.currentItem ?: return
-    val favoritePath = item.originalUri.ifBlank { item.playableUri }
-    if (favoritePath.isBlank()) return
-    val favoriteName = item.title?.takeIf { it.isNotBlank() } ?: mediaTitle
-    val isAudio = resolveNotificationIsAudio(item, notificationIsAudio)
-    val expectedIdentifier = item.stableId
-
-    serviceScope.launch {
-      runCatching {
-        withContext(Dispatchers.IO) {
-          mediaFavoriteActionMutex.withLock {
-            playlistRepository.toggleFavorite(favoritePath, favoriteName, isAudio)
-          }
-        }
-      }.onSuccess { favorite ->
-        if (mediaIdentifier == expectedIdentifier && isCurrentFavorite != favorite) {
-          isCurrentFavorite = favorite
-          refreshTransportControls()
-        }
-      }.onFailure { error ->
-        Log.e(TAG, "Failed to toggle favorite from media notification", error)
-      }
-    }
-  }
-
   private fun loadSessionArtwork(item: PlaybackItem) {
     val revision = thumbnailRepository.cacheRevision.value
     val expectedIdentifier = item.stableId
     serviceScope.launch {
-      val loaded = thumbnailRepository.getArtwork(
-        source = item.originalUri,
-        artworkUri = item.artworkUri,
-        isAudio = resolveNotificationIsAudio(item, usesAudioBackgroundPlayback),
-        widthPx = 480,
-      ) ?: return@launch
+      val loaded =
+        thumbnailRepository.getArtwork(
+          source = item.originalUri,
+          artworkUri = item.artworkUri,
+          isAudio = resolveNotificationIsAudio(item, usesAudioBackgroundPlayback),
+          widthPx = 480,
+        ) ?: return@launch
       if (mediaIdentifier != expectedIdentifier || revision != thumbnailRepository.cacheRevision.value) {
         return@launch
       }
       val changed = replaceOwnedThumbnail(loaded)
-      if (changed) {
-        refreshNotificationPalette()
-        updateMediaSessionMetadata()
-        updateNotification()
-      }
+      // The artwork lives in the session; mpv-android's media notification carries none of its own.
+      if (changed) updateMediaSessionMetadata()
     }
   }
 
@@ -1171,11 +1212,13 @@ class MediaPlaybackService :
         getString(R.string.player_unknown_video)
       }
     if (currentItem != null &&
-      (currentItem.stableId != mediaIdentifier ||
-        currentItem.originalUri != mediaUri ||
-        currentTitle != mediaTitle ||
-        currentItem.artist.orEmpty() != mediaArtist ||
-        currentItem.artworkUri != activeArtworkUri)
+      (
+        currentItem.stableId != mediaIdentifier ||
+          currentItem.originalUri != mediaUri ||
+          currentTitle != mediaTitle ||
+          currentItem.artist.orEmpty() != mediaArtist ||
+          currentItem.artworkUri != activeArtworkUri
+      )
     ) {
       applySessionItem(currentItem)
     } else {
@@ -1236,20 +1279,22 @@ class MediaPlaybackService :
 
   private fun refreshTransportControls() {
     updateMediaSessionPlaybackState()
-    updateNotification()
     MediaPlayerWidget.requestUpdate(this)
   }
 
   private fun togglePlaybackFromNotification() {
     if (!canHandleTransportAction()) return
     val shouldPlay = PlaybackSession.getPropertyBoolean("pause") != false
-    if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership()) return
+    if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership(reclaim = true)) return
     paused = !shouldPlay
     PlaybackSession.setPropertyBoolean("pause", paused)
     refreshTransportControls()
   }
 
-  private fun stopPlaybackAndService(force: Boolean = false) {
+  private fun stopPlaybackAndService(
+    force: Boolean = false,
+    closeVisiblePlayer: Boolean = true,
+  ) {
     if (!force && !canHandleTransportAction()) return
     handingBackToActivity = false
     schedulePlaybackStateSave(force = true)
@@ -1264,17 +1309,25 @@ class MediaPlaybackService :
         .build(),
     )
     abandonAudioOwnership()
-    stopForegroundNotification()
-    stopSelf()
+    backgroundRequested = false
+    mediaSession.isActive = false
+    leaveForeground("playback was closed")
+    // A stop while the full player is on screen closes that player too, instead of leaving it on
+    // an emptied session.
+    if (closeVisiblePlayer && activityForeground) playerActivity?.get()?.onPlaybackClosedFromMediaControls()
   }
 
   private fun stopDetachedPlaybackIfNeeded(expectedGeneration: Long? = null) {
     // Never kill the shared PlaybackSession media while an Activity is taking it back over.
     // A fresh launch may already have destroyed and recreated the shared session before this
     // service's asynchronous onDestroy() callback reaches here.
-    if ((mpvAccessReleased && expectedGeneration == null) || activityForeground || handingBackToActivity ||
+    if ((mpvAccessReleased && expectedGeneration == null) ||
+      activityForeground ||
+      handingBackToActivity ||
       activeInstance !== this
-    ) return
+    ) {
+      return
+    }
     PlaybackSession.stopIfDetached(
       expectedGeneration = expectedGeneration ?: PlaybackSession.state.value.generation,
       ownerIsActive = { activeInstance === this && !activityForeground && !handingBackToActivity },
@@ -1282,7 +1335,10 @@ class MediaPlaybackService :
     )
   }
 
-  private fun handleDetachedEndOfFile(expectedGeneration: Long, naturalEnd: Boolean = false) {
+  private fun handleDetachedEndOfFile(
+    expectedGeneration: Long,
+    naturalEnd: Boolean = false,
+  ) {
     // A retained TextureView, mini player or external display is not an Activity playback owner.
     // Only the foreground handoff decides whether the Activity or service advances the queue.
     if (!canHandleDetachedTransport() || !foregroundReady) return
@@ -1290,7 +1346,9 @@ class MediaPlaybackService :
     if (state.generation != expectedGeneration || handledEofGeneration == expectedGeneration) return
     if (state.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) &&
       !(naturalEnd && state.phase == PlaybackPhase.IDLE)
-    ) return
+    ) {
+      return
+    }
     if (!naturalEnd) {
       if (PlaybackSession.getPropertyBoolean("eof-reached") != true) return
       // Read the live timeline here; the notification's throttled/coroutine-updated fields can
@@ -1300,10 +1358,17 @@ class MediaPlaybackService :
       if (duration > 0.0 && position < duration - 2.0) return
     }
     handledEofGeneration = expectedGeneration
+    if (PlaybackSession.handleSleepTimerEndOfSong(expectedGeneration)) return
     if (AudiobookPlayback.handleEndOfFile()) return
     val queueState = PlaybackSession.queue.value
-    val autoplay = queueState.currentItem?.audiobook != null ||
-      if (notificationIsAudio) playerPreferences.autoplayNextAudio.get() else playerPreferences.autoplayNextVideo.get()
+    val autoplay =
+      queueState.currentItem?.audiobook != null ||
+        if (notificationIsAudio) {
+          playerPreferences.autoplayNextAudio.get()
+        } else {
+          playerPreferences.autoplayNextVideo
+            .get()
+        }
     when {
       queueState.repeatMode == RepeatMode.ONE -> {
         PlaybackSession.command("seek", "0", "absolute")
@@ -1313,22 +1378,6 @@ class MediaPlaybackService :
         if (!playNextFromSession()) stopPlaybackAndService()
       }
       else -> stopPlaybackAndService()
-    }
-  }
-
-  fun setChapters(chapters: List<ChapterNode>) {
-    serviceScope.launch {
-      this@MediaPlaybackService.chapters =
-        chapters
-          .filter { it.time.isFinite() && it.time >= 0f }
-          .distinctBy { it.time }
-          .sortedBy { it.time }
-      currentChapterIndex =
-        runCatching { PlaybackSession.getPropertyInt("chapter") }
-          .getOrNull()
-          ?.takeIf { it in this@MediaPlaybackService.chapters.indices }
-          ?: -1
-      updateNotification()
     }
   }
 
@@ -1353,7 +1402,14 @@ class MediaPlaybackService :
             override fun onStop() {
               if (!canHandleTransportAction()) return
               Log.d(TAG, "onStop called")
-              stopPlaybackAndService()
+              // A controller's stop (car, watch, headset) pauses a player that is on screen; it
+              // ends only playback that runs without one. The mini player's close always ends.
+              if (activityForeground) {
+                PlaybackSession.setPropertyBoolean("pause", true)
+                refreshTransportControls()
+              } else {
+                stopPlaybackAndService()
+              }
             }
 
             override fun onSkipToNext() {
@@ -1392,18 +1448,7 @@ class MediaPlaybackService :
                 PlaybackStateCompat.SHUFFLE_MODE_ALL -> PlaybackSession.setShuffleEnabled(true)
               }
             }
-
-            override fun onCustomAction(
-              action: String?,
-              extras: android.os.Bundle?,
-            ) {
-              if (!canHandleTransportAction()) return
-              when (action) {
-                ACTION_NOTIFICATION_MEDIA_FAVORITE -> toggleCurrentMediaNotificationFavorite()
-                ACTION_NOTIFICATION_CLOSE -> stopPlaybackAndService(force = true)
-              }
-            }
-          },
+          }.also { sessionCallback = it },
         )
 
         setPlaybackToLocal(AudioManager.STREAM_MUSIC)
@@ -1413,45 +1458,31 @@ class MediaPlaybackService :
   }
 
   private fun canHandleDetachedTransport(): Boolean =
-    !mpvAccessReleased && !activityForeground && !handingBackToActivity
+    foregroundReady && !mpvAccessReleased && !activityForeground && !handingBackToActivity
 
-  private fun canHandleTransportAction(): Boolean =
-    !mpvAccessReleased && (activityForeground || !handingBackToActivity)
-
-  private fun currentNotificationStyle(): NotificationStyle =
-    advancedPreferences.notificationStyle
-      .get()
-      .takeIf { it.isSupportedOn(Build.VERSION.SDK_INT) }
-      ?: NotificationStyle.Media
-
-  private fun notificationsEnabled(): Boolean = currentNotificationStyle() != NotificationStyle.None
-
-  private fun useProgressNotification(): Boolean = currentNotificationStyle() == NotificationStyle.Progress
-
-  /**
-  * A ProgressStyle notification and an active MediaSession are two independent System UI
-   * surfaces on Android 16. Publishing both makes one selected notification preference appear as
-   * two playback cards. Media Controls owns the MediaSession surface; Progress with Chapters owns
-   * only the foreground notification and keeps its transport actions on explicit PendingIntents.
-   */
-  private fun syncMediaSessionVisibility() {
-    if (!::mediaSession.isInitialized) return
-    mediaSession.isActive = foregroundReady && currentNotificationStyle() == NotificationStyle.Media
-  }
+  // The app's only session: it serves the player on screen (bound, no notification) as well as
+  // playback off screen, so it is not tied to the notification being up.
+  private fun canHandleTransportAction(): Boolean = !mpvAccessReleased && (activityForeground || !handingBackToActivity)
 
   private fun updateMediaSessionMetadata() {
+    if (!::mediaSession.isInitialized) return
     try {
       val title = mediaTitle.ifBlank { getString(R.string.player_unknown_video) }
+      val duration = sanitizedDurationMs()
       val metadataBuilder =
         MediaMetadataCompat
           .Builder()
           .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, mediaIdentifier)
           .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
-          .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, mediaArtist)
           .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, title)
-          .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, sanitizedDurationMs())
+          .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, mediaArtist)
+          .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, mediaAlbum)
+          // -1 is the documented "unknown" length; 0 makes some shades draw an empty timeline.
+          .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration.takeIf { it > 0L } ?: -1L)
 
-      thumbnail?.let {
+      // System media controls read METADATA_KEY_ART first, as mpv-android publishes it.
+      thumbnail?.takeUnless { it.isRecycled }?.let {
+        metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, it)
         metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
         metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, it)
       }
@@ -1463,55 +1494,51 @@ class MediaPlaybackService :
   }
 
   private fun updateMediaSessionPlaybackState() {
+    if (!::mediaSession.isInitialized) return
     try {
       val duration = sanitizedDurationMs()
-      var actions =
-        PlaybackStateCompat.ACTION_PLAY_PAUSE or
-          PlaybackStateCompat.ACTION_STOP
-      actions = actions or if (paused) PlaybackStateCompat.ACTION_PLAY else PlaybackStateCompat.ACTION_PAUSE
-      if (duration > 0L) actions = actions or PlaybackStateCompat.ACTION_SEEK_TO
-      if (PlaybackSession.hasPrevious()) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
-      if (PlaybackSession.hasNext()) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_NEXT
-
+      val session = PlaybackSession.state.value
+      val queueState = PlaybackSession.queue.value
       val state =
-        when (PlaybackSession.state.value.phase) {
-          PlaybackPhase.LOADING, PlaybackPhase.INITIALIZING -> PlaybackStateCompat.STATE_BUFFERING
-          PlaybackPhase.UNINITIALIZED -> PlaybackStateCompat.STATE_NONE
-          PlaybackPhase.IDLE, PlaybackPhase.STOPPING -> PlaybackStateCompat.STATE_STOPPED
-          PlaybackPhase.ERROR -> PlaybackStateCompat.STATE_ERROR
-          PlaybackPhase.READY, PlaybackPhase.BACKGROUND ->
-            if (paused) PlaybackStateCompat.STATE_PAUSED else PlaybackStateCompat.STATE_PLAYING
+        if (session.currentItem == null && queueState.currentItem == null) {
+          PlaybackStateCompat.STATE_NONE
+        } else {
+          when (session.phase) {
+            PlaybackPhase.LOADING, PlaybackPhase.INITIALIZING -> PlaybackStateCompat.STATE_BUFFERING
+            PlaybackPhase.UNINITIALIZED -> PlaybackStateCompat.STATE_NONE
+            PlaybackPhase.IDLE, PlaybackPhase.STOPPING -> PlaybackStateCompat.STATE_STOPPED
+            PlaybackPhase.ERROR -> PlaybackStateCompat.STATE_ERROR
+            PlaybackPhase.READY, PlaybackPhase.BACKGROUND ->
+              when {
+                paused -> PlaybackStateCompat.STATE_PAUSED
+                session.isBuffering -> PlaybackStateCompat.STATE_BUFFERING
+                else -> PlaybackStateCompat.STATE_PLAYING
+              }
+          }
         }
-      if (
-        state == PlaybackStateCompat.STATE_STOPPED ||
-        state == PlaybackStateCompat.STATE_NONE ||
-        state == PlaybackStateCompat.STATE_ERROR
-      ) {
-        actions = 0L
+      // mpv-android's actions: play, pause and play/pause always, seek with a known length, and
+      // previous and next together once there is more than one item.
+      var actions =
+        PlaybackStateCompat.ACTION_PLAY or
+          PlaybackStateCompat.ACTION_PLAY_PAUSE or
+          PlaybackStateCompat.ACTION_PAUSE
+      if (duration > 0L) actions = actions or PlaybackStateCompat.ACTION_SEEK_TO
+      if (queueState.items.size > 1) {
+        actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SKIP_TO_NEXT
       }
       val stateSpeed = if (state == PlaybackStateCompat.STATE_PLAYING) playbackSpeed else 0f
       val positionMs = sanitizedPositionMs()
       val updatedAt = SystemClock.elapsedRealtime()
-      val stateBuilder =
+      mediaSession.setPlaybackState(
         PlaybackStateCompat
           .Builder()
           .setActions(actions)
           .setActiveQueueItemId(activeQueueItemId)
           .setState(state, positionMs, stateSpeed, updatedAt)
-      if (actions != 0L && currentNotificationStyle() == NotificationStyle.Media) {
-        val favoriteLabel = favoriteActionLabel()
-        stateBuilder.addCustomAction(
-          PlaybackStateCompat.CustomAction
-            .Builder(ACTION_NOTIFICATION_MEDIA_FAVORITE, favoriteLabel, favoriteActionIcon())
-            .build(),
-        )
-        stateBuilder.addCustomAction(
-          PlaybackStateCompat.CustomAction
-            .Builder(ACTION_NOTIFICATION_CLOSE, getString(R.string.notification_close), Icons.Platform.Close)
-            .build(),
-        )
-      }
-      mediaSession.setPlaybackState(stateBuilder.build())
+          .build(),
+      )
+      // mpv-android's PlaybackStateCache: the session is active whenever there is something to play.
+      mediaSession.isActive = state != PlaybackStateCompat.STATE_NONE && !mpvAccessReleased
       sessionPositionSeconds = positionMs / 1000.0
       sessionPositionSpeed = stateSpeed
       sessionPositionUpdatedAt = updatedAt
@@ -1521,8 +1548,7 @@ class MediaPlaybackService :
   }
 
   /** Android 13+ media controls render and advance Media-style progress from the session. */
-  private fun systemAdvancesMediaPosition(): Boolean =
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && currentNotificationStyle() == NotificationStyle.Media
+  private fun systemAdvancesMediaPosition(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
   /** True once the system's extrapolated position is off, e.g. after a stall or a speed change. */
   private fun sessionPositionDrifted(now: Long): Boolean {
@@ -1531,21 +1557,14 @@ class MediaPlaybackService :
     return abs(currentPositionSeconds - extrapolated) > MEDIA_SESSION_DRIFT_TOLERANCE_SECONDS
   }
 
+  /** mpv-android's refreshNotification(): only pause and metadata changes call this. */
+  @SuppressLint("MissingPermission") // MediaStyle + session token is exempt from POST_NOTIFICATIONS.
   private fun updateNotification() {
-    if (!notificationsEnabled()) {
-      stopForegroundNotification()
-      stopSelf()
-      return
-    }
     if (!foregroundReady) return
 
     try {
       val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-      val notification = buildNotification()
-      notificationManager.notify(NOTIFICATION_ID, notification)
-      lastForegroundNotification = notification
-      lastNotificationUpdateTime = SystemClock.elapsedRealtime()
-      lastPublishedPositionSeconds = currentPositionSeconds
+      notificationManager.notify(NOTIFICATION_ID, buildNotification())
     } catch (e: Exception) {
       Log.e(TAG, "Error updating notification", e)
     }
@@ -1559,7 +1578,7 @@ class MediaPlaybackService :
   private fun sanitizedPositionMs(): Long {
     // Queue selection publishes the incoming title before native loadfile replaces the old file.
     // Never put the outgoing position (or a cached position) under the incoming notification.
-    currentPositionSeconds = PlaybackSession.readLoadedPlaybackState(mediaIdentifier) { position, _ -> position } ?: 0.0
+    currentPositionSeconds = PlaybackSession.readLoadedPlaybackState(mediaIdentifier) { position, _, _ -> position } ?: 0.0
     val seconds = currentPositionSeconds.takeIf { it.isFinite() && it > 0.0 } ?: return 0L
     return (seconds * 1000.0)
       .coerceAtMost(Long.MAX_VALUE.toDouble())
@@ -1568,25 +1587,6 @@ class MediaPlaybackService :
   }
 
   // ==================== Notification Builders ====================
-
-  private fun buildStartupNotification(): Notification =
-    NotificationCompat
-      .Builder(this, NOTIFICATION_CHANNEL_ID)
-      .setContentTitle(getString(R.string.notification_channel_name))
-      .setSmallIcon(R.drawable.ic_launcher_monochrome)
-      .setOnlyAlertOnce(true)
-      .setOngoing(true)
-      .setSilent(true)
-      .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-      .setPriority(NotificationCompat.PRIORITY_LOW)
-      .build()
-
-  private fun buildNotification(): Notification =
-    if (Build.VERSION.SDK_INT >= 36 && useProgressNotification()) {
-      buildModernNotification()
-    } else {
-      buildLegacyNotification()
-    }
 
   private fun buildContentIntent(): PendingIntent {
     val currentItem = PlaybackSession.queue.value.currentItem
@@ -1604,11 +1604,12 @@ class MediaPlaybackService :
         putExtra("media_identifier", targetIdentifier)
         putExtra(
           "position",
-          (currentPositionSeconds
-            .takeIf { it.isFinite() && it > 0.0 }
-            ?.toLong()
-            ?: 0L)
-            .coerceIn(0L, Int.MAX_VALUE.toLong())
+          (
+            currentPositionSeconds
+              .takeIf { it.isFinite() && it > 0.0 }
+              ?.toLong()
+              ?: 0L
+          ).coerceIn(0L, Int.MAX_VALUE.toLong())
             .toInt(),
         )
         putExtra("launch_source", "notification")
@@ -1621,8 +1622,8 @@ class MediaPlaybackService :
         }
         flags =
           Intent.FLAG_ACTIVITY_SINGLE_TOP or
-            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-            Intent.FLAG_ACTIVITY_NEW_TASK
+          Intent.FLAG_ACTIVITY_CLEAR_TOP or
+          Intent.FLAG_ACTIVITY_NEW_TASK
       }
 
     return PendingIntent.getActivity(
@@ -1648,309 +1649,74 @@ class MediaPlaybackService :
       )
     }
 
-  private fun prevAction() =
-    NotificationCompat.Action(
-      Icons.Platform.Previous,
-      "Previous",
-      buildTransportIntent(ACTION_NOTIFICATION_PREVIOUS, 1001),
-    )
+  /** mpv-android's buildNotificationAction(). */
+  private fun notificationAction(
+    icon: Int,
+    title: String,
+    action: String,
+    requestCode: Int,
+  ): NotificationCompat.Action =
+    NotificationCompat.Action
+      .Builder(icon, title, buildTransportIntent(action, requestCode))
+      .setContextual(false)
+      .setShowsUserInterface(false)
+      .build()
 
-  private fun playPauseAction() =
-    NotificationCompat.Action(
-      if (paused) Icons.Platform.Play else Icons.Platform.Pause,
-      if (paused) "Play" else "Pause",
-      buildTransportIntent(ACTION_NOTIFICATION_PLAY_PAUSE, 1002),
-    )
-
-  private fun nextAction() =
-    NotificationCompat.Action(
-      Icons.Platform.Next,
-      "Next",
-      buildTransportIntent(ACTION_NOTIFICATION_NEXT, 1003),
-    )
-
-  /** Existing Progress-with-Chapters favorite action. */
-  private fun favoriteAction() =
-    NotificationCompat.Action(
-      favoriteActionIcon(),
-      favoriteActionLabel(),
-      buildTransportIntent(ACTION_NOTIFICATION_FAVORITE, 1004),
-    )
-
-  /** Media notification favorite action, isolated from Progress-with-Chapters. */
-  private fun mediaFavoriteAction() =
-    NotificationCompat.Action(
-      favoriteActionIcon(),
-      favoriteActionLabel(),
-      buildTransportIntent(ACTION_NOTIFICATION_MEDIA_FAVORITE, 1008),
-    )
-
-  private fun favoriteActionIcon(): Int =
-    if (isCurrentFavorite) Icons.Platform.Favorite else Icons.Platform.FavoriteBorder
-
-  private fun favoriteActionLabel(): String =
-    getString(
-      if (isCurrentFavorite) R.string.notification_saved_to_favorites else R.string.notification_add_to_favorites,
-    )
-
-  private fun closeAction() =
-    NotificationCompat.Action(
-      Icons.Platform.Close,
-      getString(R.string.notification_close),
-      buildTransportIntent(ACTION_NOTIFICATION_CLOSE, 1006),
-    )
-
-  private fun stopAction() =
-    NotificationCompat.Action(
-      Icons.Platform.Stop,
-      "Stop",
-      buildTransportIntent(ACTION_NOTIFICATION_STOP, 1006),
-    )
-
-  private fun chapterContentText(): String {
-    val chapterName =
-      if (currentChapterIndex >= 0) {
-        chapters.getOrNull(currentChapterIndex)?.title?.takeIf { it.isNotBlank() }
-      } else {
-        null
-      }
-    return chapterName ?: mediaArtist.ifBlank { getString(R.string.notification_playing) }
-  }
-
-  private fun chapterLabel(): String {
-    val chapterNumber = currentChapterIndex.takeIf { it in chapters.indices }?.plus(1)
-    return if (chapterNumber != null) {
-      getString(R.string.notification_chapter_counter, chapterNumber, chapters.size)
-    } else {
-      getString(R.string.notification_playing)
+  /** mpv-android's formatArtistAlbum(): "artist / album", either one alone, or nothing. */
+  private fun formatArtistAlbum(): String? =
+    when {
+      mediaArtist.isNotBlank() && mediaAlbum.isNotBlank() -> "$mediaArtist / $mediaAlbum"
+      mediaArtist.isNotBlank() -> mediaArtist
+      mediaAlbum.isNotBlank() -> mediaAlbum
+      else -> null
     }
-  }
-
-  private fun playbackTimeText(): String {
-    val positionSeconds = sanitizedPositionMs() / 1000.0
-    val durationSeconds = sanitizedDurationMs() / 1000.0
-    if (durationSeconds <= 0.0) return formatSeconds(positionSeconds)
-    return getString(
-      R.string.notification_playback_progress,
-      formatSeconds(positionSeconds),
-      formatSeconds((durationSeconds - positionSeconds).coerceAtLeast(0.0)),
-    )
-  }
-
-  private fun refreshNotificationPalette() {
-    val currentThumbnail = thumbnail
-    if (currentThumbnail === lastPaletteThumbnail) return
-
-    // Extract dominant color from thumbnail for system-coherent appearance,
-    // falling back to a neutral tone that blends with the system's glassmorphic style
-    val dominantColor = currentThumbnail?.let { extractDominantColor(it) }
-    accentColor = dominantColor ?: DEFAULT_ACCENT_COLOR
-    accentColorDim = ColorUtils.setAlphaComponent(accentColor, 90)
-    accentColorDone = ColorUtils.blendARGB(accentColor, Color.BLACK, 0.28f)
-    lastPaletteThumbnail = currentThumbnail
-  }
-
-  private fun extractDominantColor(bitmap: Bitmap): Int? {
-    if (bitmap.isRecycled) return null
-    return try {
-      val scaled = Bitmap.createScaledBitmap(bitmap, 24, 24, true)
-      var r = 0L
-      var g = 0L
-      var b = 0L
-      var count = 0
-      for (x in 0 until scaled.width) {
-        for (y in 0 until scaled.height) {
-          val pixel = scaled.getPixel(x, y)
-          r += Color.red(pixel)
-          g += Color.green(pixel)
-          b += Color.blue(pixel)
-          count++
-        }
-      }
-      if (scaled != bitmap) scaled.recycle()
-      if (count == 0) return null
-      Color.rgb((r / count).toInt(), (g / count).toInt(), (b / count).toInt())
-    } catch (_: Exception) {
-      null
-    }
-  }
 
   /**
-   * Android 16+ (API 36): Progress-centric notification with chapter segment indicators.
-   * This style uses explicit notification actions instead of also advertising a MediaSession,
-   * which would make System UI render a second playback card.
+   * mpv-android's buildNotification(): a public, low-priority, ongoing MediaStyle card tied to the
+   * session token, with play/pause, plus previous and next once there is more than one item. The
+   * media style shows the session's artwork itself, so the card carries no bitmap of its own.
    */
-  @androidx.annotation.RequiresApi(36)
-  private fun buildModernNotification(): Notification {
-    val (maximum, position) = notificationProgress()
-    val title = mediaTitle.ifBlank { getString(R.string.player_unknown_video) }
-    val timeline = playbackTimeText()
-    val chapterText = if (chapters.isEmpty()) chapterContentText() else "${chapterLabel()}: ${chapterContentText()}"
-    val isDark =
-      resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
-        android.content.res.Configuration.UI_MODE_NIGHT_YES
-    val progressColor = getColor(if (isDark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
-    val style = NotificationCompat.ProgressStyle().setStyledByProgress(true)
-    if (maximum <= 0) {
-      style.addProgressSegment(NotificationCompat.ProgressStyle.Segment(100).setColor(progressColor))
-      style.setProgressIndeterminate(true)
-    } else {
-      val boundaries =
-        buildList {
-          add(0)
-          chapters.forEach { chapter ->
-            chapter.time
-              .takeIf { it.isFinite() && it >= 1f && it < maximum }
-              ?.let { add(it.toInt()) }
-          }
-          add(maximum)
-        }.distinct().sorted()
-      boundaries.zipWithNext().forEach { (start, end) ->
-        style.addProgressSegment(NotificationCompat.ProgressStyle.Segment(end - start).setColor(progressColor))
-        if (start > 0) {
-          style.addProgressPoint(NotificationCompat.ProgressStyle.Point(start).setColor(progressColor))
-        }
-      }
-      style.setProgress(position)
-    }
-
+  private fun buildNotification(): Notification {
     val builder =
       NotificationCompat
         .Builder(this, NOTIFICATION_CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_launcher_monochrome)
-        .setContentTitle(title)
-        .setContentText(timeline)
-        .setSubText(chapterText)
-        .setLargeIcon(thumbnail?.takeUnless { it.isRecycled })
-        .setContentIntent(buildContentIntent())
-        .setDeleteIntent(buildTransportIntent(ACTION_NOTIFICATION_STOP, 1005))
-        .setOngoing(!paused)
-        .setRequestPromotedOngoing(!BuildConfig.IS_PLAY_STORE_BUILD && !paused)
-        .setAutoCancel(false)
-        .setSilent(true)
-        .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-        .setColor(DEFAULT_ACCENT_COLOR)
-        .setColorized(false)
-        .setPriority(NotificationCompat.PRIORITY_LOW)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-        .setOnlyAlertOnce(true)
-        .setShowWhen(false)
-        .setStyle(style)
-        .addAction(prevAction())
-        .addAction(playPauseAction())
-        .addAction(nextAction())
-        .addAction(favoriteAction())
-        .addAction(stopAction())
-    if (maximum > 0) {
-      builder.setShortCriticalText("${position.toLong() * 100 / maximum}%")
-    }
+        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setContentTitle(mediaTitle.ifBlank { getString(R.string.player_unknown_video) })
+        .setContentText(formatArtistAlbum())
+        .setSmallIcon(R.drawable.ic_launcher_monochrome)
+        .setContentIntent(buildContentIntent())
+        .setOngoing(true)
 
-    return builder.build()
-  }
-
-  /**
-   * Pre-Android 16: Classic MediaStyle notification with linear progress bar and chapter text.
-   * Uses the system notification surface instead of forcing a colorized card tint.
-   */
-  private fun buildLegacyNotification(): Notification {
-    val (maximum, position) = notificationProgress()
-
-    return NotificationCompat
-      .Builder(this, NOTIFICATION_CHANNEL_ID)
-      .setContentTitle(mediaTitle.ifBlank { getString(R.string.player_unknown_video) })
-      .setContentText(chapterContentText())
-      .setSubText(playbackTimeText())
-      .setSmallIcon(R.drawable.ic_launcher_monochrome)
-      .setLargeIcon(thumbnail)
-      .setContentIntent(buildContentIntent())
-      .setDeleteIntent(buildTransportIntent(ACTION_NOTIFICATION_CLOSE, 1005))
-      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-      .setOnlyAlertOnce(true)
-      .setOngoing(!paused)
-      .setAutoCancel(false)
-      .setSilent(true)
-      .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-      .setColor(DEFAULT_ACCENT_COLOR)
-      .setColorized(false)
-      .addAction(mediaFavoriteAction())
-      .addAction(prevAction())
-      .addAction(playPauseAction())
-      .addAction(nextAction())
-      .addAction(closeAction())
-      .setStyle(
-        androidx.media.app.NotificationCompat
-          .MediaStyle()
-          .setMediaSession(mediaSession.sessionToken)
-          .setShowActionsInCompactView(1, 2, 3),
-      ).setProgress(maximum, position, maximum <= 0)
-      .setPriority(NotificationCompat.PRIORITY_LOW)
-      .build()
-  }
-
-  /** Notification progress uses whole seconds to stay within the platform's Int-sized API. */
-  private fun notificationProgress(): Pair<Int, Int> {
-    val duration = mediaDurationSeconds.takeIf { it.isFinite() && it > 0.0 } ?: return 0 to 0
-    val maximum = ceil(duration).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt().coerceAtLeast(1)
-    val position =
-      currentPositionSeconds
-        .takeIf { it.isFinite() && it > 0.0 }
-        ?.toLong()
-        ?.coerceIn(0L, maximum.toLong())
-        ?.toInt()
-        ?: 0
-    return maximum to position
-  }
-
-  private fun stopForegroundNotification() {
-    lastForegroundNotification = null
-    foregroundReady = false
-    if (::mediaSession.isInitialized) mediaSession.isActive = false
-    runCatching {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        stopForeground(STOP_FOREGROUND_REMOVE)
+    val playPauseAction =
+      if (paused) {
+        notificationAction(Icons.Platform.Play, "Play", ACTION_NOTIFICATION_PLAY_PAUSE, 1002)
       } else {
-        @Suppress("DEPRECATION")
-        stopForeground(true)
+        notificationAction(Icons.Platform.Pause, "Pause", ACTION_NOTIFICATION_PLAY_PAUSE, 1002)
       }
-    }.onFailure { error ->
-      Log.e(TAG, "Error stopping foreground notification", error)
-    }
-
-    runCatching {
-      val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-      notificationManager.cancel(NOTIFICATION_ID)
-    }.onFailure { error ->
-      Log.e(TAG, "Error canceling playback notification", error)
-    }
-  }
-
-  private fun formatSeconds(seconds: Double): String {
-    val t = seconds.takeIf { it.isFinite() && it > 0.0 }?.toLong() ?: 0L
-    val h = t / 3600
-    val m = (t % 3600) / 60
-    val s = t % 60
-    return if (h > 0) {
-      String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    val style = MediaStyle().setMediaSession(mediaSession.sessionToken)
+    if (PlaybackSession.queue.value.items.size > 1) {
+      builder.addAction(notificationAction(Icons.Platform.Previous, "Previous", ACTION_NOTIFICATION_PREVIOUS, 1001))
+      builder.addAction(playPauseAction)
+      builder.addAction(notificationAction(Icons.Platform.Next, "Next", ACTION_NOTIFICATION_NEXT, 1003))
+      style.setShowActionsInCompactView(0, 1, 2)
     } else {
-      String.format(Locale.US, "%02d:%02d", m, s)
+      builder.addAction(playPauseAction)
     }
+    return builder.setStyle(style).build()
   }
 
   // ==================== MPV Event Observers ====================
 
-  override fun eventProperty(property: String) {}
+  // A property mpv reports without a value (a tag the next file lacks) clears that field.
+  override fun eventProperty(property: String) {
+    if (property == "metadata/by-key/artist" || property == "metadata/by-key/album") eventProperty(property, "")
+  }
 
   override fun eventProperty(
     property: String,
     value: Long,
-  ) {
-    if (property == "chapter") {
-      serviceScope.launch {
-        currentChapterIndex = value.takeIf { it in 0L..chapters.lastIndex.toLong() }?.toInt() ?: -1
-        updateNotification()
-      }
-    }
-  }
+  ) {}
 
   override fun eventProperty(
     property: String,
@@ -1960,6 +1726,12 @@ class MediaPlaybackService :
       "pause" -> {
         serviceScope.launch {
           paused = value
+          // Any start of detached playback, including a new song that starts on its own, takes
+          // audio focus so other apps pause. Without it (a call) playback waits instead.
+          if (!value && canHandleDetachedTransport() && !hasAudioFocus && !takeAudioOwnership()) {
+            paused = true
+            PlaybackSession.setPropertyBoolean("pause", true)
+          }
           updateMediaSessionPlaybackState()
           updateNotification()
           schedulePlaybackStateSave(force = true)
@@ -1997,8 +1769,23 @@ class MediaPlaybackService :
       }
       "metadata/by-key/artist" -> {
         serviceScope.launch {
-          if (mediaArtist == value) return@launch
-          mediaArtist = value
+          // The queue item's artist (music library) stays when the file carries no tag.
+          val artist =
+            value.ifBlank {
+              PlaybackSession.state.value.currentItem
+                ?.artist
+                .orEmpty()
+            }
+          if (mediaArtist == artist) return@launch
+          mediaArtist = artist
+          updateMediaSessionMetadata()
+          updateNotification()
+        }
+      }
+      "metadata/by-key/album" -> {
+        serviceScope.launch {
+          if (mediaAlbum == value) return@launch
+          mediaAlbum = value
           updateMediaSessionMetadata()
           updateNotification()
         }
@@ -2012,30 +1799,31 @@ class MediaPlaybackService :
   ) {
     when (property) {
       "time-pos" -> {
+        // The position lives in the session only; mpv-android's notification shows no progress.
         currentPositionSeconds = value.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
         val currentTime = SystemClock.elapsedRealtime()
-        val updateInterval =
-          if (useProgressNotification()) {
-            PROGRESS_NOTIFICATION_UPDATE_INTERVAL_MS
-          } else {
-            MEDIA_NOTIFICATION_UPDATE_INTERVAL_MS
-          }
-        val elapsedSinceUpdate = (currentTime - lastNotificationUpdateTime).coerceAtLeast(0L)
+        val updateInterval = MEDIA_SESSION_UPDATE_INTERVAL_MS
+        val elapsedSinceUpdate = (currentTime - lastSessionUpdateTime).coerceAtLeast(0L)
         val expectedAdvance = elapsedSinceUpdate / 1000.0 * playbackSpeed.coerceAtLeast(0f)
         val positionJump = abs(currentPositionSeconds - lastPublishedPositionSeconds) > expectedAdvance + 3.0
+        if (positionJump && elapsedSinceUpdate < POSITION_JUMP_PUBLISH_INTERVAL_MS) {
+          // A scrub jumps on every step. Republishing each jump rebuilt the MediaSession state on
+          // the main thread many times a second, right while the finger moved.
+          schedulePositionJumpPublish(POSITION_JUMP_PUBLISH_INTERVAL_MS - elapsedSinceUpdate)
+          return
+        }
         if (elapsedSinceUpdate >= updateInterval || positionJump) {
-          lastNotificationUpdateTime = currentTime
+          positionJumpPublishJob?.cancel()
+          positionJumpPublishJob = null
+          lastSessionUpdateTime = currentTime
           lastPublishedPositionSeconds = currentPositionSeconds
           // Android 13+ draws Media-style progress from the MediaSession and advances it itself.
-          // Republishing every second repeated binder calls and a bitmap parcel on the main thread
-          // during playback, so there it only happens when the system's estimate has drifted.
+          // Republishing every second repeated binder calls on the main thread during playback,
+          // so there it only happens when the system's estimate has drifted.
           val republish = positionJump || !systemAdvancesMediaPosition() || sessionPositionDrifted(currentTime)
           serviceScope.launch {
             schedulePlaybackStateSave()
-            if (republish) {
-              updateMediaSessionPlaybackState()
-              updateNotification()
-            }
+            if (republish) updateMediaSessionPlaybackState()
           }
         }
       }
@@ -2046,7 +1834,6 @@ class MediaPlaybackService :
           mediaDurationSeconds = resolvedDuration
           updateMediaSessionMetadata()
           updateMediaSessionPlaybackState()
-          updateNotification()
         }
       }
       "speed" -> {
@@ -2055,7 +1842,6 @@ class MediaPlaybackService :
           if (playbackSpeed == resolvedSpeed) return@launch
           playbackSpeed = resolvedSpeed
           updateMediaSessionPlaybackState()
-          updateNotification()
         }
       }
     }
@@ -2071,9 +1857,14 @@ class MediaPlaybackService :
     data: MPVNode,
   ) {
     if (eventId == MPVLib.MpvEvent.MPV_EVENT_SHUTDOWN) {
+      // mpv-android: stopSelf() on shutdown. Observers are re-added for a restarted core.
       Log.d(TAG, "MPV shutdown event received, stopping service")
       savePlaybackStateNow()
-      stopSelf()
+      serviceScope.launch {
+        mpvObserverRegistered = false
+        backgroundRequested = false
+        leaveForeground("mpv shut down")
+      }
       return
     }
 
@@ -2101,7 +1892,10 @@ class MediaPlaybackService :
    * when no manual selection applied — run the automatic correction, in the same order
    * and under the same mpv.conf ownership rule as the foreground path.
    */
-  private suspend fun restoreDetachedAudioSelection(identifier: String, generation: Long) {
+  private suspend fun restoreDetachedAudioSelection(
+    identifier: String,
+    generation: Long,
+  ) {
     if (identifier.isBlank()) return
     if (!PlaybackSession.isCurrentGeneration(generation) || !canHandleDetachedTransport()) return
     ExternalAudioDiscovery.autoload(this@MediaPlaybackService, generation)
@@ -2124,6 +1918,19 @@ class MediaPlaybackService :
 
     if (state != null && detachedTrackSelector.applySavedAudioSelection(state, generation)) return
     detachedTrackSelector.applyAutomaticAudioSelection(generation)
+  }
+
+  /** Publishes the newest position once the jump window closes, so a scrub's final spot still lands. */
+  private fun schedulePositionJumpPublish(delayMillis: Long) {
+    if (positionJumpPublishJob?.isActive == true) return
+    positionJumpPublishJob =
+      serviceScope.launch {
+        delay(delayMillis)
+        lastSessionUpdateTime = SystemClock.elapsedRealtime()
+        lastPublishedPositionSeconds = currentPositionSeconds
+        schedulePlaybackStateSave()
+        updateMediaSessionPlaybackState()
+      }
   }
 
   private fun schedulePlaybackStateSave(force: Boolean = false) {
@@ -2210,7 +2017,7 @@ class MediaPlaybackService :
   ): PlaybackStateSnapshot? {
     if (identifier.isBlank()) return null
 
-    return PlaybackSession.readLoadedPlaybackState(identifier) { position, duration ->
+    return PlaybackSession.readLoadedPlaybackState(identifier) { position, duration, item ->
       PlaybackStateSnapshot(
         mediaIdentifier = identifier,
         mediaTitle = mediaTitle.ifBlank { identifier },
@@ -2219,6 +2026,7 @@ class MediaPlaybackService :
         isPositionRestorePending =
           PlaybackSession.isPositionRestorePending(PlaybackSession.state.value.activeGeneration),
         isLive = PlaybackSession.isLiveMedia(),
+        isAudio = item.audiobook != null || resolveNotificationIsAudio(item, usesAudioBackgroundPlayback),
         playbackSpeed = readMpvDouble("speed", oldState?.playbackSpeed ?: DEFAULT_PLAYBACK_STATE_SPEED),
         videoZoom = PlaybackSession.videoZoom.value,
         sid = readMpvTrackId("sid", oldState?.sid ?: -1),
@@ -2295,6 +2103,7 @@ class MediaPlaybackService :
       .onFailure { error -> Log.e(TAG, "Error saving playback state before MPV shutdown", error) }
     runCatching { PlaybackSession.removeObserver(this) }
       .onFailure { error -> Log.e(TAG, "Error removing MPV observer", error) }
+    mpvObserverRegistered = false
     runCatching { serviceScope.cancel() }
       .onFailure { error -> Log.e(TAG, "Error canceling playback service work", error) }
     if (::mediaSession.isInitialized) {
@@ -2312,34 +2121,51 @@ class MediaPlaybackService :
     floatingLyrics = null
   }
 
+  /**
+   * Undoes [releaseMpvAccessBeforeShutdown] for new playback. A closing player releases this
+   * instance before it stops the core, and a player that binds or starts right after (a new file,
+   * a restarted script runtime) can keep that same instance alive. It used to refuse every start
+   * from then on, so that player's media played without any notification.
+   */
+  private fun rearmAfterMpvRelease() {
+    Log.d(TAG, "Re-arming the playback service for new playback")
+    mpvAccessReleased = false
+    serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // startPlaybackObservers() adds the mpv observer, receivers and collectors again.
+    playbackObserversStarted = false
+    if (noisyReceiverRegistered) {
+      runCatching { unregisterReceiver(noisyReceiver) }
+      noisyReceiverRegistered = false
+    }
+    detachedRestoreGeneration = 0L
+    if (::mediaSession.isInitialized) sessionCallback?.let { mediaSession.setCallback(it) }
+    updatePlaybackWakeLock()
+  }
+
   override fun onDestroy() {
     val detachedGeneration =
       if (mpvAccessReleased || activityForeground || handingBackToActivity || activeInstance !== this) {
         null
       } else {
-        PlaybackSession.state.value.takeUnless { it.surfaceAttached }?.generation
+        PlaybackSession.state.value
+          .takeUnless { it.surfaceAttached }
+          ?.generation
       }
     try {
       Log.d(TAG, "Service destroyed")
 
       updateExternalDisplayWakeLock(false)
       releaseMpvAccessBeforeShutdown()
-      lastForegroundNotification = null
       foregroundReady = false
+      playerActivity = null
       abandonAudioOwnership()
       if (noisyReceiverRegistered) {
         runCatching { unregisterReceiver(noisyReceiver) }
         noisyReceiverRegistered = false
       }
-      if (activeInstance === this) isServiceRunning = false
 
       try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-          stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-          @Suppress("DEPRECATION")
-          stopForeground(true)
-        }
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
       } catch (e: Exception) {
         Log.e(TAG, "Error stopping foreground", e)
       }
@@ -2364,10 +2190,6 @@ class MediaPlaybackService :
         if (!it.isRecycled) it.recycle()
       }
       thumbnail = null
-      lastPaletteThumbnail?.let {
-        if (!it.isRecycled) it.recycle()
-      }
-      lastPaletteThumbnail = null
 
       Log.d(TAG, "Service cleanup completed")
     } catch (e: Exception) {
@@ -2378,7 +2200,6 @@ class MediaPlaybackService :
           .onFailure { Log.e(TAG, "Error stopping detached playback after service destruction", it) }
       }
       if (activeInstance === this) {
-        isServiceRunning = false
         activeInstance = null
       }
       handingBackToActivity = false
@@ -2387,9 +2208,23 @@ class MediaPlaybackService :
   }
 
   override fun onTaskRemoved(rootIntent: Intent?) {
-    Log.d(TAG, "Task removed - keeping foreground background playback active")
+    // A player still on screen (picture-in-picture lives in its own task) keeps playing when
+    // another mpvRx card is cleared.
+    if (activityForeground) {
+      super.onTaskRemoved(rootIntent)
+      return
+    }
+    // Clearing mpvRx from Recents ends its background playback, music as well as video.
+    Log.d(TAG, "Task removed - ending playback")
     savePlaybackStateBeforeTaskRemoval()
+    if (::mediaSession.isInitialized && !mpvAccessReleased) {
+      stopPlaybackAndService(force = true)
+    } else {
+      torrentStreamingEngine.stopStream()
+      PlaybackSession.stop(clearQueue = true)
+      backgroundRequested = false
+      leaveForeground("the task was removed from Recents")
+    }
     super.onTaskRemoved(rootIntent)
   }
 }
-

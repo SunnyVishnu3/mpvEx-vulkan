@@ -79,6 +79,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.R
+import app.gyrolet.mpvrx.preferences.GesturePreferences
+import app.gyrolet.mpvrx.preferences.PlayerButton
 import app.gyrolet.mpvrx.preferences.PlayerPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.ui.icons.AppIcon
@@ -108,19 +110,27 @@ private object TvPlayerDefaults {
   val SeekBarHeight: Dp = 6.dp
   val SeekBarFocusedHeight: Dp = 10.dp
 
-  const val MinAutoHideMillis = 4_000L
-  const val FadeInMillis = 220
-  const val FadeOutMillis = 260
+  const val MIN_AUTO_HIDE_MILLIS = 4_000L
+  const val FADE_IN_MILLIS = 220
+  const val FADE_OUT_MILLIS = 260
 }
 
-/** Seek step for a held D-pad key, growing with the key-repeat count (NuvioTV scrub rates). */
-internal fun tvScrubStepSeconds(repeatCount: Int): Int =
-  when {
-    repeatCount >= 15 -> 60
-    repeatCount >= 8 -> 30
-    repeatCount >= 3 -> 20
-    else -> 10
+/** Seek step for a held D-pad key: the chosen step, growing with the key-repeat count (NuvioTV scrub rates). */
+internal fun tvScrubStepSeconds(
+  repeatCount: Int,
+  baseSeconds: Int,
+): Int {
+  val base = baseSeconds.coerceIn(TV_SEEK_DURATION_RANGE)
+  return when {
+    repeatCount >= 15 -> base * 6
+    repeatCount >= 8 -> base * 3
+    repeatCount >= 3 -> base * 2
+    else -> base
   }
+}
+
+/** Same bounds as the phone's custom tap seek duration. */
+internal val TV_SEEK_DURATION_RANGE = 1..120
 
 @Composable
 internal fun TvPlayerControls(
@@ -164,7 +174,7 @@ internal fun TvPlayerControls(
 
   LaunchedEffect(controlsShown, paused, overlayOpen, lastInteraction) {
     if (controlsShown && !paused && !overlayOpen) {
-      delay(autoHideMillis.coerceAtLeast(TvPlayerDefaults.MinAutoHideMillis))
+      delay(autoHideMillis.coerceAtLeast(TvPlayerDefaults.MIN_AUTO_HIDE_MILLIS))
       viewModel.hideControls()
     }
   }
@@ -180,8 +190,8 @@ internal fun TvPlayerControls(
   ) {
     AnimatedVisibility(
       visible = controlsShown,
-      enter = fadeIn(tween(TvPlayerDefaults.FadeInMillis)),
-      exit = fadeOut(tween(TvPlayerDefaults.FadeOutMillis)),
+      enter = fadeIn(tween(TvPlayerDefaults.FADE_IN_MILLIS)),
+      exit = fadeOut(tween(TvPlayerDefaults.FADE_OUT_MILLIS)),
       modifier = Modifier.fillMaxSize(),
     ) {
       Box(Modifier.fillMaxSize()) {
@@ -351,6 +361,11 @@ internal fun TvPlayerControls(
               )
             }
             TvPlayerButton(
+              icon = PlayerButton.SWITCH_PLAYER_LAYOUT.icon,
+              contentDescription = stringResource(R.string.player_switch_to_audio),
+              onClick = { viewModel.setAudioPlayerPresentation(true) },
+            )
+            TvPlayerButton(
               icon = Icons.RoundedFilled.MoreVert,
               contentDescription = stringResource(R.string.player_sheets_more_title),
               onClick = { onOpenSheet(Sheets.More) },
@@ -436,6 +451,7 @@ private fun TvSeekBar(
   playFocusRequester: FocusRequester,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
+  val tvSeekDuration by koinInject<GesturePreferences>().tvSeekDuration.collectAsState()
   val focused by interactionSource.collectIsFocusedAsState()
   val barHeight by animateDpAsState(
     if (focused) TvPlayerDefaults.SeekBarFocusedHeight else TvPlayerDefaults.SeekBarHeight,
@@ -452,8 +468,11 @@ private fun TvSeekBar(
   // This is observed only while the seekbar is composed. Read its value in draw, not in the
   // full player composition, so cache updates do not wake the controls while they are hidden.
   val cacheTime =
-    if (showBufferedRange) remember { PlaybackSession.propDouble["demuxer-cache-time"] }.collectAsState()
-    else null
+    if (showBufferedRange) {
+      remember { PlaybackSession.propDouble["demuxer-cache-time"] }.collectAsState()
+    } else {
+      null
+    }
 
   Canvas(
     modifier =
@@ -467,16 +486,17 @@ private fun TvSeekBar(
             return@onKeyEvent event.key == Key.DirectionLeft ||
               event.key == Key.DirectionRight ||
               event.key == Key.DirectionCenter ||
-              event.key == Key.Enter || event.key == Key.NumPadEnter
+              event.key == Key.Enter ||
+              event.key == Key.NumPadEnter
           }
           val repeat = event.nativeKeyEvent.repeatCount
           when (event.key) {
             Key.DirectionLeft -> {
-              onSeekBy(-tvScrubStepSeconds(repeat))
+              onSeekBy(-tvScrubStepSeconds(repeat, tvSeekDuration))
               true
             }
             Key.DirectionRight -> {
-              onSeekBy(tvScrubStepSeconds(repeat))
+              onSeekBy(tvScrubStepSeconds(repeat, tvSeekDuration))
               true
             }
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
@@ -501,8 +521,12 @@ private fun TvSeekBar(
     val buffered = cacheTime?.value?.toFloat()?.takeIf { it.isFinite() && it > 0f }
     if (buffered != null && durationSeconds > 0f) {
       val bufferedFraction = (buffered / durationSeconds).coerceIn(0f, 1f)
-      drawRoundRect(Color.White.copy(alpha = 0.5f), topLeft = Offset(0f, top),
-        size = Size(size.width * bufferedFraction, h), cornerRadius = radius)
+      drawRoundRect(
+        Color.White.copy(alpha = 0.5f),
+        topLeft = Offset(0f, top),
+        size = Size(size.width * bufferedFraction, h),
+        cornerRadius = radius,
+      )
     }
     if (fraction > 0f) {
       drawRoundRect(accent, topLeft = Offset(0f, top), size = Size(size.width * fraction, h), cornerRadius = radius)

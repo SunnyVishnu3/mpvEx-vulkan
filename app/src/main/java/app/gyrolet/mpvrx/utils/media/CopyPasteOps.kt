@@ -18,11 +18,11 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.MediaStore
-import android.util.Log
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.documentfile.provider.DocumentFile
 import app.gyrolet.mpvrx.domain.media.model.Video
 import app.gyrolet.mpvrx.utils.history.RecentlyPlayedOps
+import app.gyrolet.mpvrx.utils.logging.Log
 import app.gyrolet.mpvrx.utils.permission.PermissionUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -337,22 +337,26 @@ object CopyPasteOps {
         if (!space.fits) return@withContext notEnoughSpace(context, space)
 
         resetOperation()
-        val copiedUris = performTreeCopyOperation(
-          context, videos, destinationTreeUri,
-          completeOnCopy = !app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY,
-        )
+        val copiedUris =
+          performTreeCopyOperation(
+            context,
+            videos,
+            destinationTreeUri,
+            completeOnCopy = !app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY,
+          )
 
         // Delete all source files in a single batch to show one permission dialog
         checkCancellation()
         val moved = mutableListOf<Video>()
-        val (deleted, failed) = if (app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY) {
-          PermissionUtils.StorageOps.deleteScopedVideosForMove(context, videos) {
-            moved += it
-            onMoved(it)
+        val (deleted, failed) =
+          if (app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY) {
+            PermissionUtils.StorageOps.deleteScopedVideosForMove(context, videos) {
+              moved += it
+              onMoved(it)
+            }
+          } else {
+            PermissionUtils.StorageOps.deleteVideos(context, videos, onMoved)
           }
-        } else {
-          PermissionUtils.StorageOps.deleteVideos(context, videos, onMoved)
-        }
         if (app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY) {
           moved.forEach { video ->
             val newUri = copiedUris[videos.indexOf(video)]
@@ -800,7 +804,12 @@ object CopyPasteOps {
     return current
   }
 
-  private fun deviceId(file: File): Long? = runCatching { android.system.Os.stat(file.absolutePath).st_dev }.getOrNull()
+  private fun deviceId(file: File): Long? =
+    runCatching {
+      android.system.Os
+        .stat(file.absolutePath)
+        .st_dev
+    }.getOrNull()
 
   private fun availableBytes(directory: File): Long? =
     runCatching { StatFs(directory.absolutePath).availableBytes }.getOrNull()

@@ -4,7 +4,6 @@
 
 package app.gyrolet.mpvrx.ui.preferences
 
-import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -28,16 +27,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.presentation.Screen
-import app.gyrolet.mpvrx.ui.utils.LocalCurrentScreen
-import app.gyrolet.mpvrx.ui.tv.tvContentFocus
-import app.gyrolet.mpvrx.ui.tv.tvFocusMemory
 import app.gyrolet.mpvrx.ui.tv.isTelevision
 import app.gyrolet.mpvrx.ui.tv.tryRequestFocus
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import app.gyrolet.mpvrx.ui.tv.tvContentFocus
+import app.gyrolet.mpvrx.ui.tv.tvFocusMemory
+import app.gyrolet.mpvrx.ui.utils.LocalCurrentScreen
+import app.gyrolet.mpvrx.utils.logging.Log
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,13 +74,15 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.legacy_navigation_bar_title, itemIndex = 9),
         SettingsSearchListAnchor(titleRes = R.string.progressive_navigation_blur_title, itemIndex = 9),
         SettingsSearchListAnchor(titleRes = R.string.connected_mini_player_navigation_title, itemIndex = 9),
-        SettingsSearchListAnchor(titleRes = R.string.pref_appearance_show_unplayed_old_video_label_title, itemIndex = 3),
+        SettingsSearchListAnchor(
+          titleRes = R.string.pref_appearance_show_unplayed_old_video_label_title,
+          itemIndex = 3,
+        ),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_unplayed_old_video_days_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_auto_scroll_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_show_video_thumbnails_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_thumbnail_generator_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_thumbnail_generation_title, itemIndex = 5),
-        SettingsSearchListAnchor(titleRes = R.string.pref_appearance_thumbnail_quality_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_gesture_tap_thumbnail_to_select_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_show_network_thumbnails_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.profile_layout_title, itemIndex = 7),
@@ -128,13 +130,13 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_player_remember_brightness, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_autoplay_next_video_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_auto_pip_title, itemIndex = 1),
-        SettingsSearchListAnchor(titleRes = R.string.pref_auto_pip_home_only_title, itemIndex = 1),
+        SettingsSearchListAnchor(titleRes = R.string.pref_pip_on_back_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_external_display_projection_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_keep_screen_on_when_paused_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_autoplay_after_screen_unlock_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_video_background_playback_title, itemIndex = 1),
-        SettingsSearchListAnchor(titleRes = R.string.pref_background_playback_behavior, itemIndex = 1),
-        SettingsSearchListAnchor(titleRes = R.string.pref_advanced_notification_style, itemIndex = 1),
+        SettingsSearchListAnchor(titleRes = R.string.pref_video_background_on_back_title, itemIndex = 1),
+        SettingsSearchListAnchor(titleRes = R.string.pref_tv_seek_duration_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.show_splash_ovals_on_double_tap_to_seek, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.show_time_on_double_tap_to_seek, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_use_precise_seeking, itemIndex = 3),
@@ -198,6 +200,7 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_music_tabs_title, itemIndex = 2),
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_visualizer_style_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_orientation_title, itemIndex = 5),
+        SettingsSearchListAnchor(titleRes = R.string.pref_audio_dual_pane_for_tablet_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_ambient_mode_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_immersive_artwork_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_wavy_seekbar_title, itemIndex = 5),
@@ -211,7 +214,6 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_pitch_correction_title, itemIndex = 7),
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_volume_normalization_title, itemIndex = 7),
         SettingsSearchListAnchor(titleRes = R.string.pref_ignore_audio_focus_title, itemIndex = 7),
-        SettingsSearchListAnchor(titleRes = R.string.pref_audio_background_playback_title, itemIndex = 7),
         SettingsSearchListAnchor(titleRes = R.string.pref_autoplay_next_audio_title, itemIndex = 7),
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_drc_title, itemIndex = 7),
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_channels, itemIndex = 7),
@@ -264,7 +266,6 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
       listOf(
         SettingsSearchListAnchor(titleRes = R.string.pref_advanced, itemIndex = 8),
         SettingsSearchListAnchor(titleRes = R.string.pref_app_language_title, itemIndex = 9),
-        SettingsSearchListAnchor(titleRes = R.string.pref_advanced_notification_style, itemIndex = 9),
         SettingsSearchListAnchor(titleRes = R.string.pref_export_settings_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_import_settings_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_advanced_mpv_conf_storage_location, itemIndex = 3),
@@ -347,8 +348,10 @@ fun Modifier.settingsSearchTarget(
   composed {
     val requestedTarget by SettingsSearchNavigation.target.collectAsState()
     val currentScreen = LocalCurrentScreen.current
-    val isTarget = requestedTarget != null && requestedTarget?.screen == currentScreen &&
-      (requestedTarget?.key == key || fallback)
+    val isTarget =
+      requestedTarget != null &&
+        requestedTarget?.screen == currentScreen &&
+        (requestedTarget?.key == key || fallback)
     val requester = remember { BringIntoViewRequester() }
     val television = isTelevision()
     val focusRequester = remember { FocusRequester() }
@@ -427,10 +430,11 @@ private suspend fun scrollToSettingsSearchTarget(
     Log.w("SettingsSearch", "No settings rows available for $screen")
     return
   }
-  val hint = settingsSearchListAnchors[screen]
-    ?.firstOrNull {
-      target.key == "res:${it.titleRes}" || (it.title != null && target.key == "text:${it.title}")
-    }?.itemIndex ?: target.anchorItemIndex ?: 0
+  val hint =
+    settingsSearchListAnchors[screen]
+      ?.firstOrNull {
+        target.key == "res:${it.titleRes}" || (it.title != null && target.key == "text:${it.title}")
+      }?.itemIndex ?: target.anchorItemIndex ?: 0
   val start = hint.coerceIn(0, count - 1)
   // Indices are only hints: conditional cards and reordered sections must not break deep links.
   val candidates = sequenceOf(start) + (0 until count).asSequence().filter { it != start }
@@ -443,7 +447,10 @@ private suspend fun scrollToSettingsSearchTarget(
   }
   if (!SettingsSearchNavigation.isLocated(target) && SettingsSearchNavigation.target.value == target) {
     listState.scrollToItem(start)
-    Log.w("SettingsSearch", "Requested setting ${target.key} is not displayed on $screen; it may require another option to be enabled")
+    Log.w(
+      "SettingsSearch",
+      "Requested setting ${target.key} is not displayed on $screen; it may require another option to be enabled",
+    )
   }
 }
 

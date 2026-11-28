@@ -69,15 +69,8 @@
   <string name="pref_appearance_thumbnail_generation_summary">Выберите встроенную обложку или кадр видео.</string>
   <string name="pref_appearance_thumbnail_generation_change_title">Изменить стратегию миниатюр?</string>
   <string name="pref_appearance_thumbnail_generation_change_summary">Очистить кэш миниатюр и создавать их заново при просмотре?</string>
-  <string name="pref_appearance_thumbnail_quality_title">Качество миниатюр</string>
-  <string name="pref_appearance_thumbnail_quality_summary">Предел миниатюр: %1$d px. Большим изображениям нужно больше памяти и обработки.</string>
   <string name="pref_appearance_thumbnail_position_title">Позиция кадра миниатюры</string>
   <string name="pref_appearance_thumbnail_position_summary">Захватывать кадр на отметке %1$d%% видео</string>
-  <string name="pref_appearance_thumbnail_parallelism_title">Ядра для миниатюр</string>
-  <string name="pref_appearance_thumbnail_parallelism_auto">Авто (%1$d из %2$d)</string>
-  <string name="pref_appearance_thumbnail_parallelism_value">%1$d из %2$d</string>
-  <string name="pref_appearance_thumbnail_parallelism_dialog_summary">Больше потоков — быстрее, но выше расход памяти, батареи и риск рывков. Рекомендуется авто.</string>
-  <string name="pref_appearance_thumbnail_parallelism_warning">Больше рекомендованного для этого устройства (%1$d). Уменьшите, если списки тормозят или приложение закрывается в фоне.</string>
   <string name="pref_appearance_show_network_thumbnails_title">Показывать сетевые миниатюры (экспериментально)</string>
   <string name="pref_appearance_show_network_thumbnails_summary">Создавать миниатюры для сетевых потоков (может увеличить расход мобильного трафика)</string>
   <string name="pref_nav_network_title">Показывать вкладку «Сеть»</string>
@@ -103,7 +96,6 @@
   <string name="theme_cotton_candy">Сахарная вата</string>
   <string name="theme_doom">Doom</string>
   <string name="theme_green_apple">Зелёное яблоко</string>
-  <string name="theme_lavender">Лаванда</string>
   <string name="theme_midnight">Полночь</string>
   <string name="theme_mocha">Мокко</string>
   <string name="theme_strawberry">Клубника</string>
@@ -138,13 +130,8 @@
   <string name="pref_autoplay_next_video_summary_disabled">Оставаться на текущем видео после его завершения</string>
   <string name="pref_auto_pip_title">Автоматический режим «Картинка в картинке»</string>
   <string name="pref_auto_pip_summary">Автоматически переходить в режим PIP при нажатии «Домой» или «Назад»</string>
-  <string name="pref_auto_pip_home_only_title">PIP только жестом «Домой»</string>
-  <string name="pref_auto_pip_home_only_summary">Только жест «Домой» или свайп включает режим PIP; кнопка «Назад» закрывает проигрыватель</string>
-  <string name="pref_enable_video_mini_player_title">Включить видео мини-плеер</string>
-  <string name="pref_enable_video_mini_player_summary">Сворачивать воспроизведение видео в плавающий мини-плеер при нажатии «Назад»</string>
-  <string name="pref_video_mini_player_dependency_title">Включить фоновое воспроизведение видео?</string>
-  <string name="pref_video_mini_player_dependency_message">Требуется фоновое воспроизведение видеоплеера.</string>
-  <string name="pref_video_mini_player_dependency_confirm">Включить и продолжить</string>
+  <string name="pref_pip_on_back_title">«Назад» включает «картинку в картинке»</string>
+  <string name="pref_pip_on_back_summary">Кнопка «Назад» сворачивает видео в плавающее окно, а не закрывает его. Выкл.: «картинку в картинке» включает только переход на главный экран, а «Назад» закрывает плеер.</string>
   <string name="pref_player_keep_screen_on_when_paused_title">Не выключать экран во время паузы</string>
   <string name="pref_player_external_display_projection_title">Проекция на внешний дисплей</string>
   <string name="pref_player_external_display_projection_summary">Воспроизводить на HDMI, USB-C или беспроводном экране с выключенным экраном телефона.</string>
@@ -494,12 +481,13 @@
     <item quantity="other">%1$d секунды</item>
   </plurals>
   <!-- Background Playback -->
-  <string name="pref_audio_background_playback_title">Фоновое воспроизведение (Аудиоплеер)</string>
-  <string name="toast_audio_background_playback_on">Фоновое воспроизведение аудио включено</string>
-  <string name="toast_audio_background_playback_off">Фоновое воспроизведение аудио выключено</string>
-  <string name="pref_audio_background_playback_summary">Продолжать воспроизведение аудио при выходе из аудиоплеера или выключении экрана</string>
   <string name="pref_video_background_playback_title">Фоновое воспроизведение (Видеоплеер)</string>
-  <string name="pref_video_background_playback_summary">Продолжать воспроизведение звука видео при выходе из видеоплеера или выключении экрана</string>
+  <string name="pref_video_background_playback_summary">Видео продолжает воспроизводиться, когда вы переходите на главный экран, переключаетесь на другое приложение или выключаете экран. Чтобы сделать это один раз, удерживайте кнопку фонового воспроизведения в плеере.</string>
+  <string name="pref_video_background_on_back_title">«Назад» не останавливает видео</string>
+  <string name="pref_video_background_on_back_summary">Кнопка «Назад» возвращает к списку, а видео продолжает воспроизводиться в фоне с управлением в уведомлении. Выкл.: «Назад» закрывает видео.</string>
+  <string name="toast_background_playback_on">Фоновое воспроизведение включено</string>
+  <string name="toast_background_playback_off">Фоновое воспроизведение выключено</string>
+  <string name="btn_label_background_playback_once">Воспроизвести в фоне один раз</string>
   <string name="deselect_all">Снять выделение</string>
   <string name="select_all">Выбрать всё</string>
   <string name="invert_selection">Инвертировать выбор</string>
@@ -524,12 +512,7 @@
   <string name="notification_playing">Воспроизводится</string>
   <string name="notification_add_to_favorites">Добавить в избранное</string>
   <string name="notification_saved_to_favorites">Сохранено в избранное</string>
-  <string name="notification_chapter_counter">Глава %1$d из %2$d</string>
   <string name="notification_playback_progress">Прошло %1$s - осталось %2$s</string>
-  <string name="notification_permission_denied">Для управления фоновым воспроизведением требуется разрешение на уведомления.</string>
-  <string name="notification_permission_disabled">Уведомления для mpvRx отключены. Включите их, чтобы показывать элементы управления воспроизведением.</string>
-  <string name="notification_disabled_in_advanced_settings">Включите уведомления в расширенных настройках для фонового воспроизведения.</string>
-  <string name="pref_advanced_notification_style">Стиль уведомлений</string>
   <!-- Media Info Activity -->
   <string name="pref_player_use_precise_seeking">Использовать точную перемотку</string>
   <!-- Folders Preferences -->
@@ -674,6 +657,7 @@
   <string name="pref_custom_seek_label">Секунды</string>
   <string name="pref_double_tap_seek_area_width_summary">Текущее: %1$d%%</string>
   <string name="pref_custom_seek_summary_format">Пользовательское (%1$dс)</string>
+  <string name="pref_tv_seek_duration_title">Шаг перемотки с пульта</string>
 
   <!-- ═══════════════════════════════════════════════════════════ -->
   <!-- Player Controls Sections                                   -->
@@ -920,12 +904,15 @@
   <string name="pref_decoder_vulkan_experimental_title">Vulkan (экспериментально)</string>
   <string name="hdr_mode_off">Выкл.</string>
   <string name="hdr_mode_off_description">Обычный вывод SDR</string>
+  <string name="hdr_mode_linear_passthrough">Линейный прямой вывод (hdr-toys)</string>
+  <string name="hdr_mode_linear_passthrough_short">Линейный прямой вывод</string>
+  <string name="hdr_mode_linear_passthrough_description">Выводит HDR на этот экран. Сначала Astra из hdr-toys приводит каждое видео к пиковой яркости экрана. Нужен gpu-next с Vulkan.</string>
   <string name="hdr_mode_bt2100_pq_description">PQ в стиле HDR10 с тональным отображением Astra и преобразованием гаммы Bottosson</string>
   <string name="hdr_mode_bt2100_hlg_description">HLG HDR через цепочку шейдеров Astra и Bottosson из hdr-toys</string>
   <string name="hdr_mode_bt2020_description">Преобразование BT.2020 / BT.1886 с отображением гаммы hdr-toys</string>
   <string name="hdr_mode_linear">Линейный HDR</string>
   <string name="hdr_mode_linear_short">Линейный</string>
-  <string name="hdr_mode_linear_description">Линейный HDR-конвейер через шейдеры Astra и Bottosson от hdr-toys</string>
+  <string name="hdr_mode_linear_description">Нативный линейный HDR. Обратное тональное отображение остаётся включённым, а тональное отображение зафиксировано на Clip.</string>
   <string name="pref_section_support">Поддержка</string>
   <string name="pref_section_updates">Обновления</string>
   <string name="pref_section_system">Система</string>
@@ -1121,6 +1108,7 @@
   <string name="ui_unpin_videos">Открепить видео</string>
   <string name="ui_pinned_video">Закреплённое видео</string>
   <string name="ui_folder">Папка</string>
+  <string name="ui_hidden_folder">Скрытая папка (.nomedia)</string>
   <string name="ui_connect_automatically_on_app_launch">Подключаться автоматически при запуске приложения</string>
   <string name="ui_connecting">Подключение</string>
   <string name="ui_browse">Обзор</string>
@@ -1165,7 +1153,6 @@
   <string name="ui_create_new_folder">Создать новую папку</string>
   <string name="ui_folder_name">Имя папки</string>
   <string name="ui_go_back">Назад</string>
-  <string name="ui_go_to_internal_storage">Перейти во внутреннюю память</string>
   <string name="ui_create_folder">Создать папку</string>
   <string name="ui_ai_is_thinking">ИИ думает...</string>
   <string name="ui_ai_rename">Переименование с ИИ</string>
@@ -1307,7 +1294,7 @@
   <string name="ui_file_permission_desc_playstore">Требуется для доступа и воспроизведения медиафайлов на устройстве.</string>
   <string name="ui_file_permission_desc_all_files">Требуется для поиска медиафайлов и субтитров на устройстве.</string>
   <string name="ui_notification_permission_title">Уведомления</string>
-  <string name="ui_notification_permission_desc">Необязательно. Требуется для управления воспроизведением, работы в фоновом режиме и уведомлений об обновлениях.</string>
+  <string name="ui_notification_permission_desc">Необязательно. Используется для прогресса загрузок и уведомлений об обновлениях. Управление воспроизведением работает и без него.</string>
   <string name="ui_audio_record_permission_title">Запись аудио</string>
   <string name="ui_audio_record_permission_desc">Необязательно. Даёт визуализатору доступ к текущим уровням звука.</string>
   <string name="ui_permission_granted">Предоставлено</string>
@@ -2226,11 +2213,6 @@
   <string name="playlist_columns_portrait">Столбцы по вертикали</string>
   <string name="playlist_columns_landscape">Столбцы по горизонтали</string>
   <string name="playlist_extension">Расширение файла</string>
-  <string name="pref_background_playback_behavior">Поведение фонового воспроизведения</string>
-  <string name="pref_background_playback_remember">Всегда запоминать мой выбор</string>
-  <string name="pref_background_playback_remember_summary">Сохранять выбор фонового воспроизведения для следующих видео.</string>
-  <string name="pref_background_playback_per_video">Запоминать выбор для каждого видео</string>
-  <string name="pref_background_playback_per_video_summary">Запоминать фоновое воспроизведение отдельно для каждого видео.</string>
   <string name="jellyfin_technical_details">Технические сведения</string>
 
   <!-- Snapshots (frame capture) -->
@@ -2530,7 +2512,7 @@
   <string name="watch_stats_media_breakdown">Разбивка по медиа</string>
   <string name="watch_stats_overall_playback">Общее воспроизведение</string>
   <string name="network_server_no_matches">Нет подходящих адресов. Вы можете ввести адрес вручную.</string>
-  <string name="network_server_none_found">Серверы, объявляющие о себе, не найдены. Убедитесь, что оба устройства в одной сети, повторите попытку или введите адрес вручную.</string>
+  <string name="network_server_none_found">Серверы не найдены. Убедитесь, что оба устройства в одной сети, повторите попытку или введите адрес вручную.</string>
   <string name="network_server_saved">Сохранённый адрес</string>
   <string name="network_server_nearby">Сервер поблизости</string>
   <string name="network_server_this_device">Это устройство в локальной сети</string>
@@ -2539,7 +2521,7 @@
   <string name="network_server_scan">Найти серверы поблизости</string>
   <string name="network_server_scanning">Поиск серверов поблизости…</string>
   <string name="network_server_scan_unavailable">Обнаружение недоступно или не завершено. Выберите сохранённый адрес или введите новый.</string>
-  <string name="network_server_discovery_hint">Находит объявленные LAN-серверы. Адреса устройств — ярлыки; введите данные входа ниже.</string>
+  <string name="network_server_discovery_hint">Находит SMB-, FTP-, SFTP-, WebDAV- и DLNA-серверы в локальной сети. Адреса устройств — ярлыки; введите данные входа ниже.</string>
   <string name="network_smb_username_hint">Используйте имя пользователя или DOMAIN\\username для доменной учётной записи.</string>
   <string name="pref_playstore_hidden_title">Выбранные скрытые папки</string>
   <string name="pref_playstore_hidden_summary">Выберите папку, чтобы включить её медиа и подпапки.</string>
@@ -2701,47 +2683,10 @@
   <string name="delete_size_unknown">Размер неизвестен</string>
   <string name="delete_size_description">Общий размер: %1$s</string>
 
-  <!-- Thumbnail information -->
-  <string name="media_info_tab_thumbnail">Миниатюра</string>
-  <string name="thumbnail_preview_description">Кэшированная миниатюра для %1$s</string>
-  <string name="thumbnail_status_disk">Кэширована на диске</string>
-  <string name="thumbnail_status_memory">Кэширована в памяти</string>
-  <string name="thumbnail_status_unreadable">Не удалось декодировать кэшированное изображение</string>
-  <string name="thumbnail_status_missing">Нет кэшированной миниатюры</string>
-  <string name="thumbnail_info_status">Состояние кэша</string>
-  <string name="thumbnail_info_generator">Политика генерации</string>
-  <string name="thumbnail_info_strategy">Выбор кадра или обложки</string>
-  <string name="thumbnail_strategy_artwork">Обложка альбома</string>
-  <string name="thumbnail_strategy_android">Кадр, выбранный Android</string>
-  <string name="thumbnail_info_quality">Заданное качество</string>
-  <string name="thumbnail_info_maximum">Заданное ограничение размера</string>
-  <string name="thumbnail_maximum_value">До %1$d пикс. по длинной стороне</string>
-  <string name="thumbnail_info_dimensions">Фактические размеры изображения</string>
-  <string name="thumbnail_dimensions_value">%1$d × %2$d пикс.</string>
-  <string name="thumbnail_info_format">Формат кэшированного изображения</string>
-  <string name="thumbnail_info_size">Размер файла кэша</string>
-  <string name="thumbnail_info_memory">Есть в кэше памяти обозревателя</string>
-  <string name="thumbnail_info_preview_memory">Память для предпросмотра</string>
-  <string name="thumbnail_info_frame">Заданная позиция кадра</string>
-  <string name="thumbnail_percent_value">%1$.1f%%</string>
-  <string name="thumbnail_info_jpeg_setting">Настройка JPEG-кодировщика приложения</string>
-  <string name="thumbnail_jpeg_value">%1$d%%</string>
-  <string name="thumbnail_info_modified">Время обновления файла кэша</string>
-  <string name="thumbnail_info_cache_path">Путь к файлу кэша</string>
-  <string name="thumbnail_info_source">URI источника</string>
-  <string name="thumbnail_yes">Да</string>
-  <string name="thumbnail_no">Нет</string>
-  <string name="thumbnail_refresh">Обновить сведения</string>
-  <string name="thumbnail_generate">Создать миниатюру</string>
-  <string name="thumbnail_quality_note">Это кэшированное превью, а не новый кадр. Размер может быть меньше выбранного предела.</string>
-  <string name="thumbnail_inspection_failed">Не удалось прочитать сведения о миниатюре. Попробуйте обновить.</string>
-  <string name="thumbnail_generation_unavailable">Выбранный генератор не вернул миниатюру для этого файла.</string>
-
   <!-- Automatic thumbnail generation -->
   <string name="pref_appearance_thumbnail_generator_summary">Выберите Авто, Native или MediaStore для локальных миниатюр и обложек песен</string>
   <string name="pref_thumbnail_generator_auto">Авто (по умолчанию)</string>
   <string name="pref_thumbnail_generator_auto_summary">Сначала миниатюры Android, затем Native, если их нет. Смена очищает кэш.</string>
-  <string name="thumbnail_strategy_auto">Сначала MediaStore, затем Native при неудаче</string>
 
   <string name="update_download_failed">Ошибка загрузки. Нажмите «Повторить», чтобы продолжить.</string>
   <string name="update_install_failed">Не удалось открыть установщик. Повторите попытку.</string>
@@ -2749,7 +2694,6 @@
   <string name="update_checking_download">Проверка загруженного APK…</string>
   <string name="update_check_failed">Не удалось проверить обновления. Проверьте подключение или повторите попытку позже.</string>
   <string name="update_auto_install">Автоматически скачивать и устанавливать</string>
-  <string name="update_auto_install_summary">Загружать в безлимитных сетях, ставить при простое. Android может запросить разрешение.</string>
   <string name="update_download_and_install">Скачать и установить</string>
   <string name="update_background_downloading">Скачивание обновления приложения…</string>
   <string name="update_installing">Установка обновления…</string>
@@ -3167,12 +3111,11 @@
   <string name="pref_floating_lyrics_summary">Показывать перемещаемую панель текста поверх других приложений</string>
   <string name="floating_lyrics_permission">Разрешите показ поверх других приложений для плавающих текстов</string>
   <string name="floating_lyrics_unavailable">Не удалось запустить плавающие тексты</string>
-  <string name="floating_lyrics_background_required">Сначала включите фоновое воспроизведение аудио</string>
   <string name="floating_lyrics_open_player">Открыть проигрыватель</string>
   <string name="floating_lyrics_dock_left">Переместить панель текста влево</string>
   <string name="floating_lyrics_dock_right">Переместить панель текста вправо</string>
   <string name="floating_lyrics_dismiss">Скрыть до следующего открытия mpvRx</string>
   <string name="floating_lyrics_turn_off">Выключить плавающие тексты</string>
   <string name="floating_lyrics_never">Никогда</string>
-  <string name="floating_lyrics_no_lyrics">Текст песни недоступен</string>
+  <string name="toast_media_file_missing">Этот файл больше не существует; список будет обновлён.</string>
 </resources>

@@ -18,13 +18,21 @@ abstract class SmbRpcExceptionCompatibility : AsmClassVisitorFactory<Instrumenta
   override fun isInstrumentable(classData: ClassData): Boolean =
     classData.className.startsWith("com.rapid7.client.dcerpc.")
 
-  override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
-    ClassRemapper(nextClassVisitor, object : Remapper(Opcodes.ASM9) {
-      override fun map(internalName: String): String =
-        if (internalName == "java/rmi/UnmarshalException") {
-          "app/gyrolet/mpvrx/data/network/client/SmbRpcDecodeException"
-        } else internalName
-    })
+  override fun createClassVisitor(
+    classContext: ClassContext,
+    nextClassVisitor: ClassVisitor,
+  ): ClassVisitor =
+    ClassRemapper(
+      nextClassVisitor,
+      object : Remapper(Opcodes.ASM9) {
+        override fun map(internalName: String): String =
+          if (internalName == "java/rmi/UnmarshalException") {
+            "app/gyrolet/mpvrx/data/network/client/SmbRpcDecodeException"
+          } else {
+            internalName
+          }
+      },
+    )
 }
 
 val localProperties =
@@ -51,7 +59,7 @@ val sideloadDistributions = setOf("standard", "noVulkan", "fongmi")
 // AGP cannot build an app bundle while ABI splits produce multiple APKs (issuetracker 402800800).
 val isBundleBuild =
   gradle.startParameter.taskNames.any { it.substringAfterLast(':').startsWith("bundle") }
-val releaseVersionCode = 305
+val releaseVersionCode = 306
 val versionCodeBandSize = 10_000
 val stableVersionCode = releaseVersionCode * versionCodeBandSize + (versionCodeBandSize - 1)
 
@@ -76,9 +84,10 @@ androidComponents {
 android {
   namespace = "app.gyrolet.mpvrx"
   compileSdk {
-    version = release(37) {
-      minorApiLevel = 2
-    }
+    version =
+      release(37) {
+        minorApiLevel = 2
+      }
   }
   ndkVersion = "27.3.13750724"
 
@@ -88,7 +97,7 @@ android {
     targetSdk = 36
     // Stable occupies the top of its version band.
     versionCode = stableVersionCode
-    versionName = "3.1.1"
+    versionName = "3.2.0"
 
     vectorDrawables {
       useSupportLibrary = true
@@ -328,20 +337,22 @@ androidComponents {
       }
 
       if (isPlayStoreRelease) {
-        output.versionCode.set(providers.provider {
-          check(runCommand("git rev-parse --is-shallow-repository") == "false") {
-            "Play Store release builds require full Git history (fetch-depth: 0)."
-          }
-          val commitCount = getCommitCount().toIntOrNull()
-          check(commitCount != null && commitCount > 0) {
-            "Cannot determine the Play Store version code without a Git commit count."
-          }
-          val playStoreVersionCode = stableVersionCode.toLong() * 10 + commitCount
-          check(playStoreVersionCode <= 2_100_000_000L) {
-            "Play Store version code exceeds Google Play's limit."
-          }
-          playStoreVersionCode.toInt()
-        })
+        output.versionCode.set(
+          providers.provider {
+            check(runCommand("git rev-parse --is-shallow-repository") == "false") {
+              "Play Store release builds require full Git history (fetch-depth: 0)."
+            }
+            val commitCount = getCommitCount().toIntOrNull()
+            check(commitCount != null && commitCount > 0) {
+              "Cannot determine the Play Store version code without a Git commit count."
+            }
+            val playStoreVersionCode = stableVersionCode.toLong() * 10 + commitCount
+            check(playStoreVersionCode <= 2_100_000_000L) {
+              "Play Store version code exceeds Google Play's limit."
+            }
+            playStoreVersionCode.toInt()
+          },
+        )
       } else {
         output.versionCode.set((output.versionCode.orNull ?: stableVersionCode) * 10 + (abiCodes[abi] ?: 0))
       }
@@ -419,6 +430,7 @@ dependencies {
 
   implementation(libs.kotlinx.immutable.collections)
   implementation(libs.kotlinx.serialization.json)
+  implementation(libs.timber)
   implementation(libs.okhttp)
   implementation(libs.jsoup)
   implementation(libs.androidx.media3.common)
@@ -430,7 +442,6 @@ dependencies {
   implementation(platform(libs.sora.editor.bom))
   implementation(libs.sora.editor)
   implementation(libs.sora.language.textmate)
-  // implementation(libs.sora.oniguruma.native)
 
   coreLibraryDesugaring(libs.desugar.jdk.libs)
 

@@ -5,7 +5,6 @@
 package app.gyrolet.mpvrx.ui.player
 
 import android.content.Context
-import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.util.AttributeSet
@@ -17,8 +16,8 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 /**
  * HDR stays on a native SurfaceView: Android tone-maps TextureView content into the app window's
  * SDR buffer. [liquidGlassInHdr] is the user's explicit opt-in to that trade for live glass.
- * [mediaCodecEmbed] always does too: FongMi's subtitle overlay exists only beside a SurfaceView.
+ * [mediaCodecEmbed] always does too: MediaCodec draws its frames straight into the SurfaceView.
  */
 internal fun shouldUseTextureRendering(
   liquidGlass: Boolean,
@@ -66,11 +65,17 @@ internal data class MpvVideoRect(
   val right: Int,
   val bottom: Int,
 ) {
-  fun scaledTo(width: Int, height: Int): Rect {
+  fun scaledTo(
+    width: Int,
+    height: Int,
+  ): Rect {
     val sx = width.toDouble() / viewportWidth
     val sy = height.toDouble() / viewportHeight
-    fun coord(value: Int, scale: Double) =
-      Math.round(value * scale).coerceIn(-MAX_COORD, MAX_COORD).toInt()
+
+    fun coord(
+      value: Int,
+      scale: Double,
+    ) = Math.round(value * scale).coerceIn(-MAX_COORD, MAX_COORD).toInt()
     return Rect(coord(left, sx), coord(top, sy), coord(right, sx), coord(bottom, sy))
   }
 
@@ -80,6 +85,7 @@ internal data class MpvVideoRect(
 
     fun fromOsdDimensions(node: MPVNode?): MpvVideoRect? {
       val dimensions = node?.asMap() ?: return null
+
       fun dimension(name: String) = dimensions[name]?.asInt()?.coerceIn(-MAX_COORD, MAX_COORD)?.toInt()
       val width = dimension("w")?.takeIf { it > 0 } ?: return null
       val height = dimension("h")?.takeIf { it > 0 } ?: return null
@@ -102,7 +108,10 @@ internal data class MpvVideoRect(
 }
 
 /** Keeps one MPV surface owner while choosing a native or Compose-recordable renderer. */
-abstract class MpvSurfaceHost(context: Context, attributes: AttributeSet) : FrameLayout(context, attributes) {
+abstract class MpvSurfaceHost(
+  context: Context,
+  attributes: AttributeSet,
+) : FrameLayout(context, attributes) {
   internal var renderSurface: Surface? = null
     private set
   internal var videoBackdrop: LayerBackdrop? by mutableStateOf(null)
@@ -110,8 +119,7 @@ abstract class MpvSurfaceHost(context: Context, attributes: AttributeSet) : Fram
   private var ownsSurface = false
   private var rendererEpoch = 0
   private var textureRendering: Boolean? = null
-  private var osdOverlayEnabled = false
-  private var osdOverlayView: SurfaceView? = null
+  private var osdLayer: TextureView? = null
   internal var osdSurface: Surface? = null
     private set
   internal var osdSurfaceWidth = 0
@@ -138,12 +146,30 @@ abstract class MpvSurfaceHost(context: Context, attributes: AttributeSet) : Fram
     if (textureRendering == true) textureFrameReady.value = false
   }
 
-  protected abstract fun onRenderSurfaceAvailable(surface: Surface, width: Int, height: Int)
-  protected abstract fun onRenderSurfaceSizeChanged(width: Int, height: Int)
+  protected abstract fun onRenderSurfaceAvailable(
+    surface: Surface,
+    width: Int,
+    height: Int,
+  )
+
+  protected abstract fun onRenderSurfaceSizeChanged(
+    width: Int,
+    height: Int,
+  )
+
   protected abstract fun onRenderSurfaceDestroyed()
 
-  protected open fun onOsdSurfaceAvailable(surface: Surface, width: Int, height: Int) {}
-  protected open fun onOsdSurfaceSizeChanged(width: Int, height: Int) {}
+  protected open fun onOsdSurfaceAvailable(
+    surface: Surface,
+    width: Int,
+    height: Int,
+  ) {}
+
+  protected open fun onOsdSurfaceSizeChanged(
+    width: Int,
+    height: Int,
+  ) {}
+
   protected open fun onOsdSurfaceDestroyed() {}
 
   /**
@@ -159,7 +185,10 @@ abstract class MpvSurfaceHost(context: Context, attributes: AttributeSet) : Fram
   }
 
   // mpv's viewport stays the whole player while the video view itself is moved and resized.
-  private fun reportedSize(surfaceWidth: Int, surfaceHeight: Int): Pair<Int, Int> =
+  private fun reportedSize(
+    surfaceWidth: Int,
+    surfaceHeight: Int,
+  ): Pair<Int, Int> =
     if (videoRect != null && width > 0 && height > 0) width to height else surfaceWidth to surfaceHeight
 
   private fun videoBounds(): Rect? {
@@ -178,7 +207,10 @@ abstract class MpvSurfaceHost(context: Context, attributes: AttributeSet) : Fram
     return region
   }
 
-  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+  override fun onMeasure(
+    widthMeasureSpec: Int,
+    heightMeasureSpec: Int,
+  ) {
     super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     val bounds = videoBounds() ?: return
     videoView?.measure(
@@ -187,82 +219,94 @@ abstract class MpvSurfaceHost(context: Context, attributes: AttributeSet) : Fram
     )
   }
 
-  override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+  override fun onLayout(
+    changed: Boolean,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+  ) {
     super.onLayout(changed, left, top, right, bottom)
     val bounds = videoBounds() ?: return
     videoView?.layout(bounds.left, bounds.top, bounds.right, bounds.bottom)
   }
 
-  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+  override fun onSizeChanged(
+    w: Int,
+    h: Int,
+    oldw: Int,
+    oldh: Int,
+  ) {
     super.onSizeChanged(w, h, oldw, oldh)
     // A moved video view may keep its size, so report the new player size from here.
     if (videoRect != null && renderSurface != null && w > 0 && h > 0) onRenderSurfaceSizeChanged(w, h)
   }
 
   /**
-   * A transparent SurfaceView above the video for subtitles and OSD, which direct Dolby Vision
-   * output needs. It exists only with the native SurfaceView renderer.
+   * FongMi build: mpv draws subtitles, statistics and its OSD on [layer] instead of the video
+   * Surface. The layer is a transparent window View above YouTube Ambient and the album art but
+   * below the player controls, so it is composited in that order with either video renderer and
+   * stays visible in Picture-in-Picture. null hands the OSD back to the video Surface.
    */
-  internal fun setOsdOverlay(enabled: Boolean) {
-    if (osdOverlayEnabled == enabled) return
-    osdOverlayEnabled = enabled
-    syncOsdOverlay()
-  }
-
-  private fun syncOsdOverlay() {
-    val wanted = osdOverlayEnabled && textureRendering == false
-    if (wanted == (osdOverlayView != null)) return
-    if (!wanted) {
-      removeOsdOverlay()
-      return
-    }
-    val overlay = SurfaceView(context)
-    overlay.apply {
-      // Above the video SurfaceView but still behind the window, so the player controls stay on top.
-      setZOrderMediaOverlay(true)
-      holder.setFormat(PixelFormat.TRANSLUCENT)
-      isClickable = false
-      isFocusable = false
-      importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-      holder.addCallback(object : SurfaceHolder.Callback {
-        override fun surfaceCreated(holder: SurfaceHolder) {
-          if (overlay !== osdOverlayView) return
-          osdSurface = holder.surface
-          osdSurfaceWidth = overlay.width
-          osdSurfaceHeight = overlay.height
-          onOsdSurfaceAvailable(holder.surface, overlay.width, overlay.height)
+  internal fun setOsdLayer(layer: TextureView?) {
+    if (osdLayer === layer) return
+    osdLayer?.surfaceTextureListener = null
+    releaseOsdSurface()
+    osdLayer = layer
+    if (layer == null) return
+    layer.isOpaque = false
+    layer.surfaceTextureListener =
+      object : TextureView.SurfaceTextureListener {
+        override fun onSurfaceTextureAvailable(
+          texture: SurfaceTexture,
+          width: Int,
+          height: Int,
+        ) {
+          if (layer === osdLayer) provideOsdSurface(Surface(texture), width, height)
         }
 
-        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-          if (overlay !== osdOverlayView) return
+        override fun onSurfaceTextureSizeChanged(
+          texture: SurfaceTexture,
+          width: Int,
+          height: Int,
+        ) {
+          if (layer !== osdLayer || osdSurface == null) return
           osdSurfaceWidth = width
           osdSurfaceHeight = height
           onOsdSurfaceSizeChanged(width, height)
         }
 
-        override fun surfaceDestroyed(holder: SurfaceHolder) {
-          if (overlay !== osdOverlayView) return
-          releaseOsdSurface()
+        override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+          // mpv detaches synchronously first; only then may TextureView release the texture.
+          if (layer === osdLayer) releaseOsdSurface()
+          return true
         }
-      })
-    }
-    osdOverlayView = overlay
-    addView(overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+      }
+    val texture = layer.surfaceTexture
+    if (layer.isAvailable && texture != null) provideOsdSurface(Surface(texture), layer.width, layer.height)
   }
 
-  private fun removeOsdOverlay() {
-    val overlay = osdOverlayView ?: return
+  private fun provideOsdSurface(
+    surface: Surface,
+    width: Int,
+    height: Int,
+  ) {
     releaseOsdSurface()
-    osdOverlayView = null
-    removeView(overlay)
+    osdSurface = surface
+    osdSurfaceWidth = width
+    osdSurfaceHeight = height
+    onOsdSurfaceAvailable(surface, width, height)
   }
 
   private fun releaseOsdSurface() {
-    if (osdSurface == null) return
+    val surface = osdSurface ?: return
     onOsdSurfaceDestroyed()
     osdSurface = null
     osdSurfaceWidth = 0
     osdSurfaceHeight = 0
+    surface.release()
   }
 
   /** Only changes for an appearance/HDR preference, never when controls appear or disappear. */
@@ -276,7 +320,6 @@ abstract class MpvSurfaceHost(context: Context, attributes: AttributeSet) : Fram
     // Explicitly detach the old native VO on every real mode change, even when renderSurface
     // is already null, so the replacement SurfaceView can bind without inheriting a stale wid.
     if (wasConfigured) onRenderSurfaceDestroyed()
-    removeOsdOverlay()
     if (ownsSurface) renderSurface?.release()
     renderSurface = null
     ownsSurface = false
@@ -286,7 +329,12 @@ abstract class MpvSurfaceHost(context: Context, attributes: AttributeSet) : Fram
     videoView = null
     descendantFocusability = FOCUS_BLOCK_DESCENDANTS
 
-    fun available(surface: Surface, width: Int, height: Int, owned: Boolean) {
+    fun available(
+      surface: Surface,
+      width: Int,
+      height: Int,
+      owned: Boolean,
+    ) {
       if (epoch != rendererEpoch) {
         if (owned) surface.release()
         return
@@ -297,7 +345,10 @@ abstract class MpvSurfaceHost(context: Context, attributes: AttributeSet) : Fram
       onRenderSurfaceAvailable(surface, reportedWidth, reportedHeight)
     }
 
-    fun sizeChanged(width: Int, height: Int) {
+    fun sizeChanged(
+      width: Int,
+      height: Int,
+    ) {
       if (epoch != rendererEpoch) return
       val (reportedWidth, reportedHeight) = reportedSize(width, height)
       onRenderSurfaceSizeChanged(reportedWidth, reportedHeight)
@@ -312,72 +363,89 @@ abstract class MpvSurfaceHost(context: Context, attributes: AttributeSet) : Fram
       ownsSurface = false
     }
 
-    val child = if (enabled) {
-      ComposeView(context).apply {
-        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        consumeWindowInsets = false
-        setContent {
-          val scene = rememberLayerBackdrop()
-          DisposableEffect(scene) {
-            if (epoch == rendererEpoch) videoBackdrop = scene
-            onDispose { if (videoBackdrop === scene) videoBackdrop = null }
-          }
-          Box(Modifier.fillMaxSize().background(Color.Black).layerBackdrop(scene)) {
-            AndroidView(
-              modifier = Modifier.fillMaxSize().graphicsLayer {
-                // Issue #82's stable compositing path: record the actual TextureView GPU layer.
-                // No getBitmap, PixelCopy, timer, or second video decoder is involved.
-                alpha = 0.999f
-              },
-              factory = { viewContext ->
-                TextureView(viewContext).apply {
-                  isOpaque = true
-                  isClickable = false
-                  isFocusable = false
-                  importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-                  surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-                      available(Surface(texture), width, height, owned = true)
-                    }
+    val child =
+      if (enabled) {
+        ComposeView(context).apply {
+          setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+          consumeWindowInsets = false
+          setContent {
+            val scene = rememberLayerBackdrop()
+            DisposableEffect(scene) {
+              if (epoch == rendererEpoch) videoBackdrop = scene
+              onDispose { if (videoBackdrop === scene) videoBackdrop = null }
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black).layerBackdrop(scene)) {
+              AndroidView(
+                modifier =
+                  Modifier.fillMaxSize().graphicsLayer {
+                    // Issue #82's stable compositing path: record the actual TextureView GPU layer.
+                    // No getBitmap, PixelCopy, timer, or second video decoder is involved.
+                    alpha = 0.999f
+                  },
+                factory = { viewContext ->
+                  TextureView(viewContext).apply {
+                    isOpaque = true
+                    isClickable = false
+                    isFocusable = false
+                    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    surfaceTextureListener =
+                      object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(
+                          texture: SurfaceTexture,
+                          width: Int,
+                          height: Int,
+                        ) {
+                          available(Surface(texture), width, height, owned = true)
+                        }
 
-                    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
-                      sizeChanged(width, height)
-                    }
+                        override fun onSurfaceTextureSizeChanged(
+                          texture: SurfaceTexture,
+                          width: Int,
+                          height: Int,
+                        ) {
+                          sizeChanged(width, height)
+                        }
 
-                    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
-                      destroyed()
-                      return true // TextureView owns and releases the SurfaceTexture after MPV detaches.
-                    }
+                        override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+                          destroyed()
+                          return true // TextureView owns and releases the SurfaceTexture after MPV detaches.
+                        }
 
-                    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
-                      if (epoch == rendererEpoch && !textureFrameReady.value) {
-                        textureFrameReady.value = true
+                        override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
+                          if (epoch == rendererEpoch && !textureFrameReady.value) {
+                            textureFrameReady.value = true
+                          }
+                        }
                       }
-                    }
                   }
-                }
-              },
-            )
+                },
+              )
+            }
           }
         }
-      }
-    } else {
-      SurfaceView(context).apply {
-        holder.addCallback(object : SurfaceHolder.Callback {
-          override fun surfaceCreated(holder: SurfaceHolder) {
-            available(holder.surface, this@apply.width, this@apply.height, owned = false)
-          }
+      } else {
+        SurfaceView(context).apply {
+          holder.addCallback(
+            object : SurfaceHolder.Callback {
+              override fun surfaceCreated(holder: SurfaceHolder) {
+                available(holder.surface, this@apply.width, this@apply.height, owned = false)
+              }
 
-          override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-            sizeChanged(width, height)
-          }
+              override fun surfaceChanged(
+                holder: SurfaceHolder,
+                format: Int,
+                width: Int,
+                height: Int,
+              ) {
+                sizeChanged(width, height)
+              }
 
-          override fun surfaceDestroyed(holder: SurfaceHolder) = destroyed()
-        })
+              override fun surfaceDestroyed(holder: SurfaceHolder) = destroyed()
+            },
+          )
+        }
       }
-    }
     addView(child, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     videoView = child
-    syncOsdOverlay()
   }
 }

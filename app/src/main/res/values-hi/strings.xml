@@ -68,15 +68,8 @@
   <string name="pref_appearance_thumbnail_generation_summary">एम्बेडेड कवर या वीडियो फ़्रेम चुनें।</string>
   <string name="pref_appearance_thumbnail_generation_change_title">थंबनेल रणनीति बदलें?</string>
   <string name="pref_appearance_thumbnail_generation_change_summary">कैश थंबनेल मिटाकर ब्राउज़ करते समय फिर बनाएँ?</string>
-  <string name="pref_appearance_thumbnail_quality_title">थंबनेल क्वालिटी</string>
-  <string name="pref_appearance_thumbnail_quality_summary">थंबनेल सीमा: %1$d px। बड़ी तस्वीरें अधिक स्टोरेज और प्रोसेसिंग लेती हैं।</string>
   <string name="pref_appearance_thumbnail_position_title">थंबनेल फ्रेम पोजीशन</string>
   <string name="pref_appearance_thumbnail_position_summary">वीडियो के %1$d%% पर फ्रेम कैप्चर करें</string>
-  <string name="pref_appearance_thumbnail_parallelism_title">थंबनेल प्रोसेसिंग कोर</string>
-  <string name="pref_appearance_thumbnail_parallelism_auto">स्वचालित (%2$d में से %1$d)</string>
-  <string name="pref_appearance_thumbnail_parallelism_value">%2$d में से %1$d</string>
-  <string name="pref_appearance_thumbnail_parallelism_dialog_summary">ज़्यादा थ्रेड तेज़ हैं, पर मेमोरी, बैटरी खपत और रुकावट बढ़ सकती है। Auto सुझाया जाता है।</string>
-  <string name="pref_appearance_thumbnail_parallelism_warning">इस डिवाइस के लिए सुझाए गए %1$d से ज़्यादा है। अगर सूचियाँ अटकें या ऐप बैकग्राउंड में बंद हो जाए, तो इसे कम करें।</string>
   <string name="pref_appearance_show_network_thumbnails_title">नेटवर्क थंबनेल दिखाएं (प्रायोगिक)</string>
   <string name="pref_appearance_show_network_thumbnails_summary">नेटवर्क स्ट्रीम्स के लिए थंबनेल जनरेट करें (मोबाइल नेटवर्क पर डेटा उपयोग बढ़ सकता है)</string>
   <string name="pref_nav_network_title">नेटवर्क टैब दिखाएं</string>
@@ -101,7 +94,6 @@
   <string name="theme_cotton_candy">रुई की मिठाई</string>
   <string name="theme_doom">Doom</string>
   <string name="theme_green_apple">हरा सेब</string>
-  <string name="theme_lavender">लैवेंडर</string>
   <string name="theme_midnight">आधी रात</string>
   <string name="theme_mocha">मोका</string>
   <string name="theme_strawberry">स्ट्रॉबेरी</string>
@@ -134,13 +126,8 @@
   <string name="pref_autoplay_next_video_summary_disabled">खत्म होने पर मौजूदा वीडियो पर रुकें</string>
   <string name="pref_auto_pip_title">ऑटो पिक्चर-इन-पिक्चर</string>
   <string name="pref_auto_pip_summary">होम या बैक दबाने पर अपने आप PIP मोड में जाएं</string>
-  <string name="pref_auto_pip_home_only_title">केवल होम जेस्चर पर PIP</string>
-  <string name="pref_auto_pip_home_only_summary">केवल होम जेस्चर या स्वाइप से PIP मोड शुरू होगा; बैक बटन प्लेयर बंद करेगा</string>
-  <string name="pref_enable_video_mini_player_title">वीडियो मिनी प्लेयर सक्षम करें</string>
-  <string name="pref_enable_video_mini_player_summary">बैक दबाने पर वीडियो प्लेबैक को फ़्लोटिंग मिनी प्लेयर में छोटा करें</string>
-  <string name="pref_video_mini_player_dependency_title">वीडियो बैकग्राउंड प्लेबैक सक्षम करें?</string>
-  <string name="pref_video_mini_player_dependency_message">वीडियो प्लेयर बैकग्राउंड प्लेबैक सक्षम होना चाहिए।</string>
-  <string name="pref_video_mini_player_dependency_confirm">सक्षम करें और जारी रखें</string>
+  <string name="pref_pip_on_back_title">बैक से पिक्चर-इन-पिक्चर</string>
+  <string name="pref_pip_on_back_summary">बैक दबाने पर वीडियो बंद होने के बजाय एक तैरती विंडो में छोटा हो जाता है। बंद होने पर: केवल होम पर PiP शुरू होता है और बैक प्लेयर बंद कर देता है।</string>
   <string name="pref_player_keep_screen_on_when_paused_title">पॉज होने पर स्क्रीन ऑन रखें</string>
   <string name="pref_player_external_display_projection_title">बाहरी डिस्प्ले प्रोजेक्शन</string>
   <string name="pref_player_external_display_projection_summary">फ़ोन की स्क्रीन बंद रखकर HDMI, USB-C या वायरलेस डिस्प्ले पर चलाएँ।</string>
@@ -486,12 +473,13 @@
     <item quantity="one">%1$d सेकंड</item>
     <item quantity="other">%1$d सेकंड</item>
   </plurals>
-  <string name="pref_audio_background_playback_title">ऑडियो प्लेयर बैकग्राउंड प्लेबैक</string>
-  <string name="toast_audio_background_playback_on">ऑडियो का बैकग्राउंड प्लेबैक चालू है</string>
-  <string name="toast_audio_background_playback_off">ऑडियो का बैकग्राउंड प्लेबैक बंद है</string>
-  <string name="pref_audio_background_playback_summary">ऑडियो प्लेयर से बाहर जाने या स्क्रीन बंद करने पर ऑडियो चलता रखें</string>
   <string name="pref_video_background_playback_title">वीडियो प्लेयर बैकग्राउंड प्लेबैक</string>
-  <string name="pref_video_background_playback_summary">वीडियो प्लेयर से बाहर जाने या स्क्रीन बंद करने पर वीडियो का ऑडियो चलता रखें</string>
+  <string name="pref_video_background_playback_summary">होम पर जाने, ऐप बदलने या स्क्रीन बंद करने पर भी वीडियो चलते रहें। सिर्फ़ एक बार ऐसा करने के लिए प्लेयर में बैकग्राउंड बटन को देर तक दबाएँ।</string>
+  <string name="pref_video_background_on_back_title">बैक पर वीडियो चलता रहे</string>
+  <string name="pref_video_background_on_back_summary">बैक दबाने पर सूची पर लौटते हैं और वीडियो बैकग्राउंड में चलता रहता है, नियंत्रण नोटिफ़िकेशन में रहते हैं। बंद होने पर: बैक वीडियो बंद कर देता है।</string>
+  <string name="toast_background_playback_on">बैकग्राउंड प्लेबैक चालू</string>
+  <string name="toast_background_playback_off">बैकग्राउंड प्लेबैक बंद</string>
+  <string name="btn_label_background_playback_once">एक बार बैकग्राउंड में चलाएँ</string>
   <string name="deselect_all">सभी अनसिलेक्ट करें</string>
   <string name="select_all">सभी सिलेक्ट करें</string>
   <string name="invert_selection">सिलेक्शन उलटें</string>
@@ -515,12 +503,7 @@
   <string name="notification_playing">चल रहा है</string>
   <string name="notification_add_to_favorites">पसंदीदा में जोड़ें</string>
   <string name="notification_saved_to_favorites">पसंदीदा में सहेजा गया</string>
-  <string name="notification_chapter_counter">चैप्टर %1$d, कुल %2$d में से</string>
   <string name="notification_playback_progress">%1$s बीता - %2$s शेष</string>
-  <string name="notification_permission_denied">बैकग्राउंड प्लेबैक कंट्रोल्स के लिए नोटिफिकेशन परमिशन ज़रूरी है।</string>
-  <string name="notification_permission_disabled">mpvRx के लिए नोटिफिकेशन बंद हैं। प्लेबैक कंट्रोल्स दिखाने के लिए इन्हें सक्षम करें।</string>
-  <string name="notification_disabled_in_advanced_settings">बैकग्राउंड प्लेबैक इस्तेमाल करने के लिए एडवांस्ड सेटिंग्स में नोटिफिकेशन सक्षम करें।</string>
-  <string name="pref_advanced_notification_style">नोटिफिकेशन स्टाइल</string>
   <string name="pref_player_use_precise_seeking">सटीक सीकिंग इस्तेमाल करें</string>
   <string name="pref_folders_title">फोल्डर्स</string>
   <string name="pref_folders_summary">फोल्डर ब्लैकलिस्ट और .nomedia हैंडलिंग मैनेज करें</string>
@@ -639,6 +622,7 @@
   <string name="pref_custom_seek_label">सेकंड</string>
   <string name="pref_double_tap_seek_area_width_summary">मौजूदा: %1$d%%</string>
   <string name="pref_custom_seek_summary_format">कस्टम (%1$ds)</string>
+  <string name="pref_tv_seek_duration_title">रिमोट सीक अवधि</string>
   <string name="pref_section_landscape_controls">लैंडस्केप कंट्रोल्स</string>
   <string name="pref_section_portrait_controls">पोर्ट्रेट कंट्रोल्स</string>
   <string name="pref_section_seekbar_style">सीकबार स्टाइल</string>
@@ -834,12 +818,15 @@
   <string name="pref_decoder_vulkan_experimental_title">Vulkan (प्रायोगिक)</string>
   <string name="hdr_mode_off">बंद</string>
   <string name="hdr_mode_off_description">सामान्य SDR आउटपुट</string>
+  <string name="hdr_mode_linear_passthrough">लीनियर पासथ्रू (hdr-toys)</string>
+  <string name="hdr_mode_linear_passthrough_short">लीनियर पासथ्रू</string>
+  <string name="hdr_mode_linear_passthrough_description">इस स्क्रीन को HDR भेजता है। hdr-toys का Astra पहले हर वीडियो को स्क्रीन की अधिकतम चमक के अनुसार टोन मैप करता है। gpu-next और Vulkan ज़रूरी हैं।</string>
   <string name="hdr_mode_bt2100_pq_description">Astra टोन मैपिंग और Bottosson गैमट मैपिंग के साथ HDR10-स्टाइल PQ</string>
   <string name="hdr_mode_bt2100_hlg_description">hdr-toys Astra और Bottosson शेडर चेन के जरिए HLG HDR</string>
   <string name="hdr_mode_bt2020_description">hdr-toys गैमट मैपिंग का इस्तेमाल करके BT.2020 / BT.1886 कन्वर्शन</string>
   <string name="hdr_mode_linear">लीनियर HDR</string>
   <string name="hdr_mode_linear_short">लीनियर</string>
-  <string name="hdr_mode_linear_description">hdr-toys Astra और Bottosson शेडर के साथ लीनियर लाइट HDR पाइपलाइन</string>
+  <string name="hdr_mode_linear_description">नेटिव लीनियर HDR। इनवर्स टोन मैपिंग चालू रहती है और टोन मैपिंग Clip पर लॉक रहती है।</string>
   <string name="pref_section_support">सपोर्ट</string>
   <string name="pref_section_updates">अपडेट</string>
   <string name="pref_section_system">सिस्टम</string>
@@ -1027,6 +1014,7 @@
   <string name="ui_unpin_videos">वीडियो अनपिन करें</string>
   <string name="ui_pinned_video">पिन किया वीडियो</string>
   <string name="ui_folder">फोल्डर</string>
+  <string name="ui_hidden_folder">छिपा हुआ फ़ोल्डर (.nomedia)</string>
   <string name="ui_connect_automatically_on_app_launch">ऐप शुरू होने पर अपने आप कनेक्ट करें</string>
   <string name="ui_connecting">कनेक्ट हो रहा है</string>
   <string name="ui_browse">ब्राउज़ करें</string>
@@ -1071,7 +1059,6 @@
   <string name="ui_create_new_folder">नया फोल्डर बनाएं</string>
   <string name="ui_folder_name">फोल्डर नाम</string>
   <string name="ui_go_back">वापस जाएं</string>
-  <string name="ui_go_to_internal_storage">इंटरनल स्टोरेज पर जाएं</string>
   <string name="ui_create_folder">फोल्डर बनाएं</string>
   <string name="ui_ai_is_thinking">AI सोच रहा है...</string>
   <string name="ui_ai_rename">AI रिनेम</string>
@@ -1205,7 +1192,7 @@
   <string name="ui_file_permission_desc_playstore">आपके डिवाइस पर मौजूद मीडिया फाइलों तक पहुंचने और चलाने के लिए ज़रूरी।</string>
   <string name="ui_file_permission_desc_all_files">आपके डिवाइस पर मीडिया और सबटाइटल फाइलें ढूंढने के लिए ज़रूरी।</string>
   <string name="ui_notification_permission_title">नोटिफिकेशन</string>
-  <string name="ui_notification_permission_desc">वैकल्पिक। मीडिया प्लेबैक कंट्रोल्स, बैकग्राउंड स्टेटस और अपडेट अलर्ट के लिए ज़रूरी।</string>
+  <string name="ui_notification_permission_desc">वैकल्पिक। डाउनलोड की प्रगति और अपडेट अलर्ट के लिए इस्तेमाल होता है। प्लेबैक कंट्रोल इसके बिना भी काम करते हैं।</string>
   <string name="ui_audio_record_permission_title">ऑडियो रिकॉर्ड करें</string>
   <string name="ui_audio_record_permission_desc">वैकल्पिक। विज़ुअलाइज़र को लाइव ध्वनि स्तर पढ़ने देता है।</string>
   <string name="ui_permission_granted">दी गई</string>
@@ -2121,11 +2108,6 @@
   <string name="playlist_columns_portrait">पोर्ट्रेट कॉलम</string>
   <string name="playlist_columns_landscape">लैंडस्केप कॉलम</string>
   <string name="playlist_extension">फ़ाइल एक्सटेंशन</string>
-  <string name="pref_background_playback_behavior">बैकग्राउंड प्लेबैक का व्यवहार</string>
-  <string name="pref_background_playback_remember">मेरी पसंद हमेशा याद रखें</string>
-  <string name="pref_background_playback_remember_summary">अगले वीडियो के लिए भी बैकग्राउंड प्लेबैक की पसंद रखें।</string>
-  <string name="pref_background_playback_per_video">हर वीडियो के लिए पसंद याद रखें</string>
-  <string name="pref_background_playback_per_video_summary">हर वीडियो के लिए बैकग्राउंड प्लेबैक अलग याद रखें।</string>
   <string name="jellyfin_technical_details">तकनीकी विवरण</string>
 
   <!-- Snapshots (frame capture) -->
@@ -2409,7 +2391,7 @@
   <string name="watch_stats_media_breakdown">मीडिया के अनुसार विवरण</string>
   <string name="watch_stats_overall_playback">कुल प्लेबैक</string>
   <string name="network_server_no_matches">कोई मेल खाता पता नहीं। आप खुद पता दर्ज कर सकते हैं।</string>
-  <string name="network_server_none_found">कोई प्रकाशित सर्वर नहीं मिला। जाँचें कि दोनों डिवाइस एक ही नेटवर्क पर हैं, फिर कोशिश करें या पता खुद दर्ज करें।</string>
+  <string name="network_server_none_found">कोई सर्वर नहीं मिला। जाँचें कि दोनों डिवाइस एक ही नेटवर्क पर हैं, फिर कोशिश करें या पता खुद दर्ज करें।</string>
   <string name="network_server_saved">सहेजा गया पता</string>
   <string name="network_server_nearby">आस-पास का सर्वर</string>
   <string name="network_server_this_device">स्थानीय नेटवर्क पर यह डिवाइस</string>
@@ -2418,7 +2400,7 @@
   <string name="network_server_scan">आस-पास के सर्वर खोजें</string>
   <string name="network_server_scanning">आस-पास के सर्वर खोज रहे हैं…</string>
   <string name="network_server_scan_unavailable">खोज उपलब्ध नहीं है या अधूरी है। सहेजा गया पता चुनें या खुद दर्ज करें।</string>
-  <string name="network_server_discovery_hint">LAN पर घोषित सर्वर खोजता है। डिवाइस पते शॉर्टकट हैं; लॉगिन जानकारी नीचे दें।</string>
+  <string name="network_server_discovery_hint">LAN पर SMB, FTP, SFTP, WebDAV और DLNA सर्वर खोजता है। डिवाइस पते शॉर्टकट हैं; लॉगिन जानकारी नीचे दें।</string>
   <string name="network_smb_username_hint">अपना उपयोगकर्ता नाम दर्ज करें या डोमेन खाते के लिए DOMAIN\\username इस्तेमाल करें।</string>
   <string name="pref_playstore_hidden_title">चुने हुए छिपे फ़ोल्डर</string>
   <string name="pref_playstore_hidden_summary">मीडिया और उपफ़ोल्डर शामिल करने के लिए फ़ोल्डर चुनें।</string>
@@ -2572,47 +2554,10 @@
   <string name="delete_size_unknown">आकार अज्ञात है</string>
   <string name="delete_size_description">कुल आकार: %1$s</string>
 
-  <!-- Thumbnail information -->
-  <string name="media_info_tab_thumbnail">थंबनेल</string>
-  <string name="thumbnail_preview_description">%1$s के लिए कैश किया गया थंबनेल</string>
-  <string name="thumbnail_status_disk">डिस्क पर कैश किया गया है</string>
-  <string name="thumbnail_status_memory">मेमोरी में कैश किया गया है</string>
-  <string name="thumbnail_status_unreadable">कैश की गई छवि को डिकोड नहीं किया जा सका</string>
-  <string name="thumbnail_status_missing">कोई कैश किया गया थंबनेल नहीं है</string>
-  <string name="thumbnail_info_status">कैश की स्थिति</string>
-  <string name="thumbnail_info_generator">थंबनेल बनाने की नीति</string>
-  <string name="thumbnail_info_strategy">फ़्रेम या कवर का चयन</string>
-  <string name="thumbnail_strategy_artwork">एल्बम कवर</string>
-  <string name="thumbnail_strategy_android">Android द्वारा चुना गया फ़्रेम</string>
-  <string name="thumbnail_info_quality">तय की गई गुणवत्ता</string>
-  <string name="thumbnail_info_maximum">तय की गई आकार सीमा</string>
-  <string name="thumbnail_maximum_value">सबसे लंबी भुजा पर अधिकतम %1$d पिक्सेल</string>
-  <string name="thumbnail_info_dimensions">छवि के वास्तविक आयाम</string>
-  <string name="thumbnail_dimensions_value">%1$d × %2$d पिक्सेल</string>
-  <string name="thumbnail_info_format">कैश की गई छवि का फ़ॉर्मैट</string>
-  <string name="thumbnail_info_size">कैश की गई फ़ाइल का आकार</string>
-  <string name="thumbnail_info_memory">मीडिया ब्राउज़र के मेमोरी कैश में मौजूद</string>
-  <string name="thumbnail_info_preview_memory">पूर्वावलोकन की मेमोरी</string>
-  <string name="thumbnail_info_frame">तय किया गया फ़्रेम स्थान</string>
-  <string name="thumbnail_percent_value">%1$.1f%%</string>
-  <string name="thumbnail_info_jpeg_setting">ऐप के JPEG एन्कोडर की सेटिंग</string>
-  <string name="thumbnail_jpeg_value">%1$d%%</string>
-  <string name="thumbnail_info_modified">कैश फ़ाइल का अंतिम अपडेट</string>
-  <string name="thumbnail_info_cache_path">कैश फ़ाइल का पथ</string>
-  <string name="thumbnail_info_source">स्रोत URI</string>
-  <string name="thumbnail_yes">हाँ</string>
-  <string name="thumbnail_no">नहीं</string>
-  <string name="thumbnail_refresh">जानकारी रीफ़्रेश करें</string>
-  <string name="thumbnail_generate">थंबनेल बनाएं</string>
-  <string name="thumbnail_quality_note">यह कैश में मौजूद पूर्वावलोकन है, नया फ़्रेम नहीं। इसका आकार चुनी सीमा से कम हो सकता है।</string>
-  <string name="thumbnail_inspection_failed">थंबनेल की जानकारी नहीं पढ़ी जा सकी। रीफ़्रेश करके देखें।</string>
-  <string name="thumbnail_generation_unavailable">चुने गए जनरेटर से इस फ़ाइल के लिए थंबनेल नहीं मिला।</string>
-
   <!-- Automatic thumbnail generation -->
   <string name="pref_appearance_thumbnail_generator_summary">स्थानीय थंबनेल और गानों के कवर के लिए ऑटो, सीधे फ़ाइल से या MediaStore चुनें</string>
   <string name="pref_thumbnail_generator_auto">ऑटो (डिफ़ॉल्ट)</string>
   <string name="pref_thumbnail_generator_auto_summary">पहले Android थंबनेल, न मिलने पर Native। बदलने पर कैश मिटता है।</string>
-  <string name="thumbnail_strategy_auto">पहले MediaStore, फिर सीधे फ़ाइल से</string>
 
   <string name="update_download_failed">डाउनलोड विफल हुआ। जारी रखने के लिए फिर कोशिश करें पर टैप करें।</string>
   <string name="update_install_failed">इंस्टॉलर नहीं खुल सका। आप फिर कोशिश कर सकते हैं।</string>
@@ -2620,7 +2565,6 @@
   <string name="update_checking_download">डाउनलोड किए गए APK की जाँच हो रही है…</string>
   <string name="update_check_failed">अपडेट की जाँच नहीं हो सकी। कनेक्शन जाँचें या बाद में फिर कोशिश करें।</string>
   <string name="update_auto_install">अपने आप डाउनलोड और इंस्टॉल करें</string>
-  <string name="update_auto_install_summary">अनमीटर्ड नेटवर्क पर डाउनलोड; खाली होने पर इंस्टॉल। Android अनुमति माँग सकता है।</string>
   <string name="update_download_and_install">डाउनलोड और इंस्टॉल करें</string>
   <string name="update_background_downloading">ऐप अपडेट डाउनलोड हो रहा है…</string>
   <string name="update_installing">अपडेट इंस्टॉल हो रहा है…</string>
@@ -3043,12 +2987,11 @@
   <string name="pref_floating_lyrics_summary">दूसरे ऐप्स के ऊपर गीत के बोल की खिसकने वाली पट्टी दिखाएँ</string>
   <string name="floating_lyrics_permission">फ़्लोटिंग बोल के लिए दूसरे ऐप्स के ऊपर दिखाने की अनुमति दें</string>
   <string name="floating_lyrics_unavailable">फ़्लोटिंग बोल शुरू नहीं हो सके</string>
-  <string name="floating_lyrics_background_required">पहले बैकग्राउंड ऑडियो चालू करें</string>
   <string name="floating_lyrics_open_player">प्लेयर खोलें</string>
   <string name="floating_lyrics_dock_left">फ़्लोटिंग बोल बाईं ओर ले जाएँ</string>
   <string name="floating_lyrics_dock_right">फ़्लोटिंग बोल दाईं ओर ले जाएँ</string>
   <string name="floating_lyrics_dismiss">mpvRx दोबारा खुलने तक छिपाएँ</string>
   <string name="floating_lyrics_turn_off">फ़्लोटिंग बोल बंद करें</string>
   <string name="floating_lyrics_never">कभी नहीं</string>
-  <string name="floating_lyrics_no_lyrics">गीत के बोल उपलब्ध नहीं हैं</string>
+  <string name="toast_media_file_missing">यह फ़ाइल अब मौजूद नहीं है; सूची रीफ़्रेश होगी।</string>
 </resources>
