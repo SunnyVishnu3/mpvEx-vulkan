@@ -1,0 +1,484 @@
+# ============================================================
+# mpvRx Hand-Crafted Baseline Profile  — v2 (refined flags)
+# ============================================================
+#
+# FLAG LEGEND (only 4 user-writable flags exist in the spec):
+#
+#   H  = Hot        → AOT-compile with speed-profile (native machine code)
+#   S  = Startup    → AOT-compile + physically reorder to first DEX pages
+#                     (reduces page faults on cold start)
+#   P  = Post-start → AOT-compile methods used in first seconds after launch
+#   L  = Has-Loops  → loop optimization hints passed to dex2oat;
+#                     on a bare class line (no ->) = pre-resolve & verify class
+#
+# COMBINATIONS USED HERE:
+#   HSP   – app code: hot, startup-critical, and post-startup
+#   HSPL  – framework/runtime loops: same as HSP + explicit loop hints
+#            (matches what Google's own AndroidX profiles emit for
+#             ComposerImpl, SlotTable, coroutine dispatchers, etc.)
+#   SP    – startup + post-startup, NOT marked hot (called once at init)
+#   P     – post-startup only (not on critical launch path)
+#
+# CLASS-ONLY LINES (no flags, no ->):
+#   Lsome/Class;    → ART pre-resolves and verifies the class structure
+#                     during startup without compiling any methods.
+#                     Eliminates class-loading latency on first access.
+#
+# Wildcard syntax (AGP ≥ 7.3 / ProfileInstaller ≥ 1.2):
+#   **   recursive package glob   app/gyrolet/mpvrx/**
+#   *    single name token        MyPrefix*Activity
+#   ?    single character
+# ============================================================
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 1 — APPLICATION STARTUP
+# Called synchronously in App.onCreate before first frame.
+# Flag: SP — startup + post-startup, single-shot init (not hot loops)
+# ──────────────────────────────────────────────────────────────
+
+SPLapp/gyrolet/mpvrx/App;->**(**)**
+# Pre-load App class so the classloader resolves it before ContentProvider init
+Lapp/gyrolet/mpvrx/App;
+
+# Koin DI graph construction (startup-critical, medium frequency)
+SPLorg/koin/android/ext/koin/**;->**(**)**
+SPLorg/koin/core/**;->**(**)**
+SPLorg/koin/compose/**;->**(**)**
+
+# AndroidX App Startup (ContentProvider-based initializers)
+SPLandroidx/startup/**;->**(**)**
+
+# SplashScreen (startup path, single-shot)
+SPLandroidx/core/splashscreen/**;->**(**)**
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 2 — MAIN ENTRY-POINT ACTIVITIES
+# Flag: HSP — hot (resumed on every rotation/config change) + startup
+# ──────────────────────────────────────────────────────────────
+
+HSPLapp/gyrolet/mpvrx/MainActivity;->**(**)**
+HSPLapp/gyrolet/mpvrx/ClassicMainActivity;->**(**)**
+HSPLapp/gyrolet/mpvrx/PurpleMainActivity;->**(**)**
+
+Lapp/gyrolet/mpvrx/MainActivity;
+Lapp/gyrolet/mpvrx/ClassicMainActivity;
+Lapp/gyrolet/mpvrx/PurpleMainActivity;
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 3 — PLAYER  (absolute hottest path)
+# Flag: HSPL — Compose + render loops are extremely loop-heavy;
+#              L gives dex2oat full loop optimization hints.
+# ──────────────────────────────────────────────────────────────
+
+HSPLapp/gyrolet/mpvrx/ui/player/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/controls/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/controls/components/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/controls/components/sheets/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/controls/components/panels/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/components/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/components/expressive/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/motion/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/scopes/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/anime4k/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/clip/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/screenshot/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/visualizer/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/player/ytdlp/**;->**(**)**
+
+# Player singleton classes — pre-load for zero-latency first access
+Lapp/gyrolet/mpvrx/ui/player/PlaybackSession;
+Lapp/gyrolet/mpvrx/ui/player/PlayerActivity;
+Lapp/gyrolet/mpvrx/ui/player/PlayerViewModel;
+Lapp/gyrolet/mpvrx/ui/player/MPVView;
+Lapp/gyrolet/mpvrx/ui/player/MediaPlayerWidget;
+Lapp/gyrolet/mpvrx/ui/player/AmbientModeManager;
+Lapp/gyrolet/mpvrx/ui/player/PlaybackItem;
+Lapp/gyrolet/mpvrx/ui/player/PlaybackPhase;
+Lapp/gyrolet/mpvrx/ui/player/PlaybackModels;
+Lapp/gyrolet/mpvrx/ui/player/PlaybackPerformanceTrace;
+Lapp/gyrolet/mpvrx/ui/player/PlayerEnums;
+Lapp/gyrolet/mpvrx/ui/player/PlayerHost;
+Lapp/gyrolet/mpvrx/ui/player/PlayerNodes;
+Lapp/gyrolet/mpvrx/ui/player/PlayerObserver;
+Lapp/gyrolet/mpvrx/ui/player/MpvSurfaceHost;
+Lapp/gyrolet/mpvrx/ui/player/TrackSelector;
+Lapp/gyrolet/mpvrx/ui/player/ThermalMonitor;
+Lapp/gyrolet/mpvrx/ui/player/MpvConfigCache;
+Lapp/gyrolet/mpvrx/ui/player/StretchAwarePlayerLayout;
+Lapp/gyrolet/mpvrx/ui/player/VideoAspectGeometry;
+Lapp/gyrolet/mpvrx/ui/player/VideoZoomGeometry;
+Lapp/gyrolet/mpvrx/ui/player/SubtitlePositioning;
+Lapp/gyrolet/mpvrx/ui/player/AmbientGeometry;
+Lapp/gyrolet/mpvrx/ui/player/AnimationStyles;
+Lapp/gyrolet/mpvrx/ui/player/ToggleDebouncer;
+Lapp/gyrolet/mpvrx/ui/player/HdrScreenOutput;
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 4 — BROWSER UI  (opened every session)
+# Flag: HSPL — LazyColumn scroll callbacks contain tight iteration loops
+# ──────────────────────────────────────────────────────────────
+
+HSPLapp/gyrolet/mpvrx/ui/browser/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/base/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/cards/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/components/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/dialogs/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/fab/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/filesystem/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/folderlist/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/jellyfin/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/jellyfin/seerr/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/medialibrary/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/music/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/navidrome/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/networkstreaming/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/playlist/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/profile/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/recentlyplayed/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/selection/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/sheets/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/states/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/videolist/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/browser/audiobooks/**;->**(**)**
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 5 — SHARED UI COMPONENTS & THEME
+# Flag: HSPL — theme resolution runs every recomposition
+# ──────────────────────────────────────────────────────────────
+
+HSPLapp/gyrolet/mpvrx/ui/components/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/theme/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/icons/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/utils/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/ui/liquidglass/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/presentation/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/presentation/components/**;->**(**)**
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 6 — PREFERENCES SCREENS
+# Flag: SP — post-startup only, not hot (opened occasionally)
+# ──────────────────────────────────────────────────────────────
+
+SPLapp/gyrolet/mpvrx/ui/preferences/**;->**(**)**
+SPLapp/gyrolet/mpvrx/ui/preferences/components/**;->**(**)**
+
+# Preference data classes — HOT because read on every recomposition
+HSPLapp/gyrolet/mpvrx/preferences/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/preferences/preference/**;->**(**)**
+
+# Pre-load all preference singletons (accessed at startup via Koin)
+Lapp/gyrolet/mpvrx/preferences/PlayerPreferences;
+Lapp/gyrolet/mpvrx/preferences/AppearancePreferences;
+Lapp/gyrolet/mpvrx/preferences/DecoderPreferences;
+Lapp/gyrolet/mpvrx/preferences/AudioPreferences;
+Lapp/gyrolet/mpvrx/preferences/SubtitlesPreferences;
+Lapp/gyrolet/mpvrx/preferences/GesturePreferences;
+Lapp/gyrolet/mpvrx/preferences/BrowserPreferences;
+Lapp/gyrolet/mpvrx/preferences/AdvancedPreferences;
+Lapp/gyrolet/mpvrx/preferences/FoldersPreferences;
+Lapp/gyrolet/mpvrx/preferences/SettingsManager;
+Lapp/gyrolet/mpvrx/preferences/SettingsRestoreGuard;
+Lapp/gyrolet/mpvrx/preferences/MediaServerPreferences;
+Lapp/gyrolet/mpvrx/preferences/NetworkBookmarkPreferences;
+Lapp/gyrolet/mpvrx/preferences/ProfileLayout;
+Lapp/gyrolet/mpvrx/preferences/SeekbarStyle;
+Lapp/gyrolet/mpvrx/preferences/PlayerButton;
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 7 — MEDIA INFO / FRAME CAPTURE / IMAGE VIEWER
+# Flag: P — post-startup, not on the launch critical path
+# ──────────────────────────────────────────────────────────────
+
+PLapp/gyrolet/mpvrx/ui/mediainfo/**;->**(**)**
+PLapp/gyrolet/mpvrx/ui/framecapture/**;->**(**)**
+PLapp/gyrolet/mpvrx/ui/framecapture/dialogs/**;->**(**)**
+PLapp/gyrolet/mpvrx/ui/imageviewer/**;->**(**)**
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 8 — OTHER UI SURFACES
+# cast/editor/lua/remote/tv/torrent/update/secure — post-startup
+# ──────────────────────────────────────────────────────────────
+
+PLapp/gyrolet/mpvrx/ui/cast/**;->**(**)**
+PLapp/gyrolet/mpvrx/ui/downloads/**;->**(**)**
+PLapp/gyrolet/mpvrx/ui/editor/**;->**(**)**
+PLapp/gyrolet/mpvrx/ui/lua/**;->**(**)**
+PLapp/gyrolet/mpvrx/ui/remote/**;->**(**)**
+PLapp/gyrolet/mpvrx/ui/securefolder/**;->**(**)**
+PLapp/gyrolet/mpvrx/ui/tv/**;->**(**)**
+PLapp/gyrolet/mpvrx/ui/torrent/**;->**(**)**
+PLapp/gyrolet/mpvrx/ui/update/**;->**(**)**
+SPLapp/gyrolet/mpvrx/ui/background/**;->**(**)**
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 9 — DOMAIN LAYER
+# Playback + thumbnail + recentlyplayed = startup-hot
+# Everything else = post-startup
+# ──────────────────────────────────────────────────────────────
+
+# Hot domain paths (accessed on every playback start / browse)
+HSPLapp/gyrolet/mpvrx/domain/media/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/domain/thumbnail/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/domain/playbackstate/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/domain/playbackstate/repository/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/domain/recentlyplayed/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/domain/recentlyplayed/repository/**;->**(**)**
+
+# Post-startup domain paths
+PLapp/gyrolet/mpvrx/domain/lyrics/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/network/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/jellyfin/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/navidrome/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/seerr/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/syncplay/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/hdr/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/motion/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/fonts/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/framecapture/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/update/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/torrent/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/archive/**;->**(**)**
+PLapp/gyrolet/mpvrx/domain/ai/**;->**(**)**
+
+# Pre-load the most-accessed domain models
+Lapp/gyrolet/mpvrx/domain/media/model/Video;
+Lapp/gyrolet/mpvrx/domain/media/model/VideoFolder;
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 10 — REPOSITORY LAYER
+# Flag: SP — constructed at startup via Koin, accessed post-startup
+# ──────────────────────────────────────────────────────────────
+
+SPLapp/gyrolet/mpvrx/repository/**;->**(**)**
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 11 — DATABASE  (Room DAOs + entities)
+# Entities: class-only preload — Room reads their schema at open time
+# DAOs: SP — called at startup for recent/bookmark queries, then hot
+# ──────────────────────────────────────────────────────────────
+
+HSPLapp/gyrolet/mpvrx/database/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/database/dao/**;->**(**)**
+SPLapp/gyrolet/mpvrx/database/converters/**;->**(**)**
+
+# Pre-load every Room entity so schema reflection has zero cold cost
+Lapp/gyrolet/mpvrx/database/entities/VideoMetadataEntity;
+Lapp/gyrolet/mpvrx/database/entities/PlaybackStateEntity;
+Lapp/gyrolet/mpvrx/database/entities/PlaybackBookmarkEntity;
+Lapp/gyrolet/mpvrx/database/entities/RecentlyPlayedEntity;
+Lapp/gyrolet/mpvrx/database/entities/PlaylistEntity;
+Lapp/gyrolet/mpvrx/database/entities/PlaylistItemEntity;
+Lapp/gyrolet/mpvrx/database/entities/NetworkStreamEntryEntity;
+Lapp/gyrolet/mpvrx/database/entities/JellyfinServerEntity;
+Lapp/gyrolet/mpvrx/database/entities/NavidromeServerEntity;
+Lapp/gyrolet/mpvrx/database/entities/AudiobookshelfServerEntity;
+Lapp/gyrolet/mpvrx/database/entities/AudiobookEntity;
+Lapp/gyrolet/mpvrx/database/entities/DownloadItemEntity;
+Lapp/gyrolet/mpvrx/database/entities/FrameCaptureEntity;
+Lapp/gyrolet/mpvrx/database/entities/DirectoryScanEntity;
+Lapp/gyrolet/mpvrx/database/entities/SecureMediaEntity;
+Lapp/gyrolet/mpvrx/database/entities/SnapshotFolderEntity;
+
+# Pre-load every DAO interface so Room's implementation proxy is ready
+Lapp/gyrolet/mpvrx/database/dao/VideoMetadataDao;
+Lapp/gyrolet/mpvrx/database/dao/PlaybackStateDao;
+Lapp/gyrolet/mpvrx/database/dao/PlaybackBookmarkDao;
+Lapp/gyrolet/mpvrx/database/dao/RecentlyPlayedDao;
+Lapp/gyrolet/mpvrx/database/dao/PlaylistDao;
+Lapp/gyrolet/mpvrx/database/dao/NetworkConnectionDao;
+Lapp/gyrolet/mpvrx/database/dao/NetworkStreamEntryDao;
+Lapp/gyrolet/mpvrx/database/dao/JellyfinServerDao;
+Lapp/gyrolet/mpvrx/database/dao/NavidromeServerDao;
+Lapp/gyrolet/mpvrx/database/dao/AudiobookshelfServerDao;
+Lapp/gyrolet/mpvrx/database/dao/AudiobookDao;
+Lapp/gyrolet/mpvrx/database/dao/DownloadItemDao;
+Lapp/gyrolet/mpvrx/database/dao/FrameCaptureDao;
+Lapp/gyrolet/mpvrx/database/dao/DirectoryScanDao;
+Lapp/gyrolet/mpvrx/database/dao/SecureMediaDao;
+Lapp/gyrolet/mpvrx/database/dao/SnapshotFolderDao;
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 12 — DATA LAYER
+# network/client = post-startup; lyrics = post-startup
+# ──────────────────────────────────────────────────────────────
+
+PLapp/gyrolet/mpvrx/data/**;->**(**)**
+PLapp/gyrolet/mpvrx/data/network/**;->**(**)**
+PLapp/gyrolet/mpvrx/data/network/client/**;->**(**)**
+SPLapp/gyrolet/mpvrx/data/network/credentials/**;->**(**)**
+PLapp/gyrolet/mpvrx/data/network/proxy/**;->**(**)**
+PLapp/gyrolet/mpvrx/data/lyrics/**;->**(**)**
+PLapp/gyrolet/mpvrx/data/lyrics/providers/**;->**(**)**
+PLapp/gyrolet/mpvrx/data/jellyfin/**;->**(**)**
+PLapp/gyrolet/mpvrx/data/navidrome/**;->**(**)**
+PLapp/gyrolet/mpvrx/data/audiobookshelf/**;->**(**)**
+PLapp/gyrolet/mpvrx/data/artwork/**;->**(**)**
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 13 — DI MODULES
+# Executed entirely at startup, single-shot
+# ──────────────────────────────────────────────────────────────
+
+SPLapp/gyrolet/mpvrx/di/**;->**(**)**
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 14 — UTILITY LAYER
+# media/storage utils = hot (called in browse loops)
+# others = post-startup
+# ──────────────────────────────────────────────────────────────
+
+HSPLapp/gyrolet/mpvrx/utils/media/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/utils/storage/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/utils/sort/**;->**(**)**
+HSPLapp/gyrolet/mpvrx/utils/memory/**;->**(**)**
+SPLapp/gyrolet/mpvrx/utils/history/**;->**(**)**
+SPLapp/gyrolet/mpvrx/utils/permission/**;->**(**)**
+SPLapp/gyrolet/mpvrx/utils/security/**;->**(**)**
+PLapp/gyrolet/mpvrx/utils/telemetry/**;->**(**)**
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 15 — NETWORK / HTTP LAYER
+# OkHttp client setup = startup; individual calls = post-startup
+# ──────────────────────────────────────────────────────────────
+
+SPLapp/gyrolet/mpvrx/network/**;->**(**)**
+PLapp/gyrolet/mpvrx/remote/**;->**(**)**
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 16 — COMPOSE RUNTIME  ★ HSPL ★
+#
+# This is the most loop-heavy code in the entire app.
+# Google's own AndroidX baseline profiles use HSPL for all of these.
+# The L flag gives dex2oat full loop-unrolling / devirtualization
+# hints for the slot-table inner loops, recomposition sweep, and
+# animation frame scheduler — the difference is measurable.
+# ──────────────────────────────────────────────────────────────
+
+# Core runtime — SlotTable, Composer, SnapshotState (tightest loops)
+HSPLandroidx/compose/runtime/**;->**(**)**
+Landroidx/compose/runtime/Recomposer;
+Landroidx/compose/runtime/ComposerImpl;
+Landroidx/compose/runtime/SlotTable;
+Landroidx/compose/runtime/SlotWriter;
+Landroidx/compose/runtime/SlotReader;
+Landroidx/compose/runtime/SnapshotStateKt;
+Landroidx/compose/runtime/snapshots/SnapshotStateList;
+Landroidx/compose/runtime/snapshots/SnapshotStateMap;
+
+# UI measurement / layout / drawing (called every frame)
+HSPLandroidx/compose/ui/**;->**(**)**
+HSPLandroidx/compose/ui/platform/**;->**(**)**
+HSPLandroidx/compose/ui/input/**;->**(**)**
+HSPLandroidx/compose/ui/layout/**;->**(**)**
+HSPLandroidx/compose/ui/node/**;->**(**)**
+HSPLandroidx/compose/ui/semantics/**;->**(**)**
+Landroidx/compose/ui/node/LayoutNode;
+Landroidx/compose/ui/node/MeasureAndLayoutDelegate;
+
+# Foundation: LazyList, gestures — heavy iteration loops
+HSPLandroidx/compose/foundation/**;->**(**)**
+HSPLandroidx/compose/foundation/lazy/**;->**(**)**
+HSPLandroidx/compose/foundation/gestures/**;->**(**)**
+Landroidx/compose/foundation/lazy/LazyListState;
+Landroidx/compose/foundation/lazy/grid/LazyGridState;
+
+# Animation — frame-tick loops
+HSPLandroidx/compose/animation/**;->**(**)**
+HSPLandroidx/compose/animation/core/**;->**(**)**
+Landroidx/compose/animation/core/AnimationState;
+
+# Material3 — theme resolution runs on every recomposition
+HSPLandroidx/compose/material3/**;->**(**)**
+HSPLandroidx/compose/material3/internal/**;->**(**)**
+Landroidx/compose/material3/ColorScheme;
+Landroidx/compose/material3/Typography;
+Landroidx/compose/material3/Shapes;
+
+# Navigation
+HSPLandroidx/navigation/**;->**(**)**
+HSPLandroidx/navigation3/**;->**(**)**
+Landroidx/navigation3/runtime/NavBackStack;
+
+# Lifecycle (observed on every frame via compose integration)
+HSPLandroidx/lifecycle/**;->**(**)**
+HSPLandroidx/lifecycle/compose/**;->**(**)**
+Landroidx/lifecycle/LifecycleRegistry;
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 17 — ANDROIDX CORE STARTUP HELPERS
+# Flag: SP — initialized at startup, used throughout session
+# ──────────────────────────────────────────────────────────────
+
+SPLandroidx/core/ktx/**;->**(**)**
+SPLandroidx/activity/**;->**(**)**
+SPLandroidx/appcompat/**;->**(**)**
+SPLandroidx/work/**;->**(**)**
+SPLandroidx/room/**;->**(**)**
+SPLandroidx/sqlite/**;->**(**)**
+SPLandroidx/documentfile/**;->**(**)**
+PLandroidx/palette/**;->**(**)**
+SPLandroidx/media/**;->**(**)**
+
+# Media3 — startup (session init) + post-startup (playback)
+HSPLandroidx/media3/**;->**(**)**
+HSPLandroidx/media3/common/**;->**(**)**
+HSPLandroidx/media3/exoplayer/**;->**(**)**
+Landroidx/media3/common/MediaItem;
+Landroidx/media3/common/Format;
+Landroidx/media3/common/TrackGroup;
+
+SPLandroidx/constraintlayout/**;->**(**)**
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 18 — COROUTINES  ★ HSPL ★
+#
+# Every suspend function and Flow operator funnels through these.
+# The dispatcher event-loop, continuation resume chain, and
+# StateFlow.collect() are all tight while-loops — L is essential.
+# ──────────────────────────────────────────────────────────────
+
+HSPLkotlinx/coroutines/**;->**(**)**
+HSPLkotlinx/coroutines/android/**;->**(**)**
+HSPLkotlinx/coroutines/flow/**;->**(**)**
+HSPLkotlin/coroutines/**;->**(**)**
+
+# Pre-load the most-hit coroutine classes
+Lkotlinx/coroutines/flow/StateFlow;
+Lkotlinx/coroutines/flow/SharedFlow;
+Lkotlinx/coroutines/flow/MutableStateFlow;
+Lkotlinx/coroutines/CoroutineScope;
+Lkotlinx/coroutines/SupervisorKt;
+Lkotlinx/coroutines/Dispatchers;
+Lkotlinx/coroutines/android/HandlerContext;
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 19 — KOTLINX SERIALIZATION
+# Flag: HSP — JSON parsing runs in tight decode loops on every
+#             network response; loop hints help here too
+# ──────────────────────────────────────────────────────────────
+
+HSPLkotlinx/serialization/**;->**(**)**
+HSPLkotlinx/serialization/json/**;->**(**)**
+Lkotlinx/serialization/json/Json;
+Lkotlinx/serialization/json/internal/StreamingJsonDecoder;
+
+# ──────────────────────────────────────────────────────────────
+# SECTION 20 — OKHTTP / OKIO  ★ HSPL ★
+#
+# OkHttp's read/write path contains tight byte-copy loops (Okio
+# Segment ring, GzipSource, etc.). HSPL gives dex2oat full loop
+# optimization coverage for the streaming buffer inner loop.
+# ──────────────────────────────────────────────────────────────
+
+HSPLokhttp3/**;->**(**)**
+HSPLokhttp3/internal/**;->**(**)**
+HSPLokio/**;->**(**)**
+HSPLokio/internal/**;->**(**)**
+
+Lokhttp3/OkHttpClient;
+Lokhttp3/Request;
+Lokhttp3/Response;
+Lokhttp3/internal/connection/RealConnection;
+Lokio/Buffer;
+Lokio/BufferedSource;
+Lokio/BufferedSink;
